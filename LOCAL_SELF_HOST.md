@@ -238,7 +238,7 @@ Edit `deploy/.env`:
 | Variable | Set to |
 |---|---|
 | `POSTGRES_PASSWORD` | A generated value |
-| `DATABASE_URL` | `postgresql+psycopg://auditlens_app:<POSTGRES_PASSWORD>@db:5432/auditlens` — user, password and database must match the three `POSTGRES_*` values |
+| `DATABASE_URL` | `postgresql+psycopg://auditlens_app:CHANGE_ME@db:5432/auditlens`, with `CHANGE_ME` replaced by your `POSTGRES_PASSWORD` — user, password and database must match the three `POSTGRES_*` values |
 | `SESSION_SECRET` | The other generated value |
 | `LLM_API_KEY` | Blank, or your Anthropic key |
 | `CORS_ALLOWED_ORIGIN` | `https://auditlens.example.com` — your hostname, `https`, no trailing slash |
