@@ -41,13 +41,73 @@ List the machine-readable control corpus (for scoping, authoring, and display).
 Required.
 
 ## Authorization
-Any authenticated user (read); write access is a separate Admin-only endpoint below.
+Any authenticated user. Returns shared templates plus the caller's own controls (ADR-016); another user's controls never appear, whatever the caller's role.
 
 ## Query Parameters
 `evaluation_mode`, `requirement_family`, `corpus_version`.
 
 ## Success Responses
-`200 OK` — array of `ControlDefinition` objects, including `facts` and `rules` for DETERMINISTIC/STRUCTURED controls (visible to any authenticated user — these are not secret, they're the published standard's mechanics).
+`200 OK` — array of `ControlDefinition` objects, including `facts`, `rules`, `owner_id` and `is_template`. Superseded rows are omitted.
+
+---
+
+# POST /api/control-definitions/clone-template (ADR-016)
+
+## Purpose
+Copy shared templates into the caller's own corpus.
+
+## Authorization
+Any authenticated user. The owner is always the caller.
+
+## Request Body
+`{ "control_ids": ["8.3.6", "1.2.1"] }` or `{ "all": true }` — exactly one.
+
+## Success Responses
+`201 Created` — the rows created. Controls the caller already owns are skipped.
+
+## Error Responses
+`400 VALIDATION_ERROR` — neither or both selections, or a control_id that is not a template.
+
+---
+
+# POST /api/control-definitions/import (ADR-016)
+
+## Purpose
+Import a ruleset owned by the caller.
+
+## Authorization
+Any authenticated user. The owner is always the caller.
+
+## Request Body
+The corpus-file shape `app.corpus.loader` reads: `{ "corpus_version": "string", "effective_date": "YYYY-MM-DD" | null, "requirements": [ <control, as POST /api/control-definitions, plus optional applicability_conditions and assessment_procedures> ] }`.
+
+## Validation Rules
+Everything the corpus loader enforces (duplicate control_ids, family 1–12 matching the control_id prefix, DETERMINISTIC needs facts and rules, rules reference declared facts), plus applicability-condition checks. A control_id the caller already owns is refused — supersede it instead. All-or-nothing.
+
+## Success Responses
+`201 Created` — the rows created.
+
+## Error Responses
+`400 VALIDATION_ERROR`, `400 DETERMINISTIC_CONTROL_MISSING_RULES`.
+
+---
+
+# POST /api/control-definitions/{id}/supersede (ADR-016)
+
+## Purpose
+Change a control by creating a new version; the old row is left exactly as past audits cited it.
+
+## Authorization
+The row's owner, or an Admin when the row is a template.
+
+## Request Body
+Same as POST /api/control-definitions. `control_id` must match the row being superseded, and `corpus_version` must differ from it.
+
+## Success Responses
+`201 Created` — the replacement row.
+
+## Error Responses
+`400 VALIDATION_ERROR`; `403 FORBIDDEN` — a template, caller not Admin; `404 NOT_FOUND` — no such row, **or another user's row**; `409 ALREADY_SUPERSEDED`.
 
 ---
 

@@ -165,6 +165,7 @@ class TestRow9AuditorRejectsAPass:
         make_user: Any,
     ) -> None:
         from app.api.deps import Actor
+        from app.models.audit import AuditAssignment
         from app.services.finalization import FinalizationService
         from app.services.finding import FindingService
 
@@ -173,6 +174,8 @@ class TestRow9AuditorRejectsAPass:
         assert passing.result == EvaluationResult.PASS
 
         reviewer = make_user(Role.reviewer)
+        # ADR-016: a Reviewer acts only on audits they are assigned to.
+        db.add(AuditAssignment(audit_id=test_audit.id, user_id=reviewer.id))
         actor = Actor(id=reviewer.id, role=reviewer.role, name=reviewer.name, email=reviewer.email)
         scoped = (
             db.query(ScopedControl)
@@ -222,11 +225,13 @@ class TestRow9AuditorRejectsAPass:
         self, db: DBSession, upload: Any, run_pipeline: Any, test_audit: Any, make_user: Any
     ) -> None:
         from app.api.deps import Actor
+        from app.models.audit import AuditAssignment
         from app.services.finding import FindingService
 
         results = run_pipeline([upload(tc.PASSWORD_CONFIG)])
         evaluation = results["8.3.6"]
         reviewer = make_user(Role.reviewer)
+        db.add(AuditAssignment(audit_id=test_audit.id, user_id=reviewer.id))
         actor = Actor(id=reviewer.id, role=reviewer.role, name=reviewer.name, email=reviewer.email)
 
         findings = FindingService(db)

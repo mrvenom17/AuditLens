@@ -42,15 +42,20 @@ class CorpusRow(TypedDict):
 
 
 def load_corpus_file(path: Path = CORPUS_FILE) -> dict[str, Any]:
-    """Read and structurally validate the corpus file.
+    """Read and structurally validate the corpus file."""
+    with path.open(encoding="utf-8") as fh:
+        data: dict[str, Any] = json.load(fh)
+    validate_corpus(data)
+    return data
+
+
+def validate_corpus(data: dict[str, Any]) -> None:
+    """Structurally validate a corpus, shipped or imported by a user (ADR-016).
 
     Validation is not ceremony: a malformed corpus would silently produce an
     audit scoped against clauses that do not exist, and the failure would
     only surface as bad findings much later.
     """
-    with path.open(encoding="utf-8") as fh:
-        data: dict[str, Any] = json.load(fh)
-
     for key in ("corpus_version", "requirements"):
         if key not in data:
             raise ValueError(f"Corpus file is missing required key: {key}")
@@ -87,8 +92,6 @@ def load_corpus_file(path: Path = CORPUS_FILE) -> dict[str, Any]:
                 f"Clause {control_id} has rules referencing undeclared facts: {', '.join(unknown)}"
             )
 
-    return data
-
 
 def ingest(db: Session, path: Path = CORPUS_FILE) -> tuple[int, int]:
     """Insert any clause rows not already present for this corpus version.
@@ -103,7 +106,12 @@ def ingest(db: Session, path: Path = CORPUS_FILE) -> tuple[int, int]:
 
     existing = set(
         db.scalars(
-            select(ControlDefinition.control_id).where(ControlDefinition.corpus_version == version)
+            select(ControlDefinition.control_id).where(
+                ControlDefinition.corpus_version == version,
+                # The shipped corpus is the template set; a user's clone of the
+                # same clause must not make the template look already loaded.
+                ControlDefinition.owner_id.is_(None),
+            )
         ).all()
     )
 

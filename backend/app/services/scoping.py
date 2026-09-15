@@ -124,8 +124,11 @@ class ScopingService:
         self._audits.ensure_not_finalized(audit)
         self._require_profile_fields(audit)
 
-        version = self._corpus.current_version()
-        if version is None:
+        # ADR-016: the audit creator's own controls if they have any, otherwise
+        # the shared templates — never another user's. Keyed on the creator, not
+        # the caller, so everyone assigned scopes against the same set.
+        corpus = self._corpus.scoping_corpus(audit.created_by)
+        if not corpus:
             # Not an LLM failure — the corpus has never been loaded. That is an
             # operational fault the auditor cannot work around by scoping
             # manually, so it is a real error rather than a degraded success.
@@ -133,7 +136,6 @@ class ScopingService:
                 "The PCI DSS corpus has not been loaded on this system.",
                 code="CORPUS_NOT_LOADED",
             )
-        corpus = self._corpus.list_by_version(version)
 
         # --- 1. Deterministic pass. No model, no network, no quota. ---------
         determinations = self.apply_applicability(audit, corpus)
@@ -424,15 +426,11 @@ class ScopingService:
         audit = self._audits.get(audit_id, actor)
         self._audits.ensure_not_finalized(audit)
 
-        version = self._corpus.current_version()
-        if version is None:
-            raise ConflictError("The PCI DSS corpus has not been loaded.", code="CORPUS_NOT_LOADED")
+        match = self._corpus.find_for_scoping(audit.created_by, control_id)
+        if match is None:
+            raise ValidationError(f"No control '{control_id}' in this audit's corpus.")
 
-        matches = self._corpus.get_by_clause_ids([control_id], version)
-        if not matches:
-            raise ValidationError(f"No PCI DSS clause '{control_id}' in corpus {version}.")
-
-        if matches[0].id in self._scoped.existing_requirement_ids(audit_id):
+        if match.id in self._scoped.existing_requirement_ids(audit_id):
             raise ConflictError(
                 f"Clause {control_id} is already in this audit's scope.",
                 code="ALREADY_SCOPED",
@@ -448,7 +446,7 @@ class ScopingService:
 
         return self._scoped.create(
             audit_id=audit_id,
-            control_definition_id=matches[0].id,
+            control_definition_id=match.id,
             source=ScopeSource.manual,
             rationale=rationale,
             confirmed=False,

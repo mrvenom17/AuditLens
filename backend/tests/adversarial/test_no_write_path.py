@@ -107,6 +107,7 @@ class TestSendingItAnywayChangesNothing:
         run_pipeline: Any,
         test_audit: Any,
     ) -> None:
+        from app.models.audit import AuditAssignment
         from app.services.finding import FindingService
 
         results = run_pipeline([upload(tc.PASSWORD_CONFIG)])
@@ -114,9 +115,11 @@ class TestSendingItAnywayChangesNothing:
         assert evaluation.result == EvaluationResult.PASS
 
         finding = FindingService(db).create_for_evaluation(test_audit.id, evaluation)
+        reviewer = make_user(Role.reviewer, password=PASSWORD)
+        # ADR-016: assigned, so the only thing under test is the injected body.
+        db.add(AuditAssignment(audit_id=test_audit.id, user_id=reviewer.id))
         db.commit()
 
-        reviewer = make_user(Role.reviewer, password=PASSWORD)
         api_client.post("/api/auth/login", json={"email": reviewer.email, "password": PASSWORD})
 
         response = api_client.patch(

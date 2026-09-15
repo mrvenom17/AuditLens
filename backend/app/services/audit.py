@@ -56,7 +56,7 @@ class AuditService:
         """
         if payload.source_document_ids:
             unique_ids = list(dict.fromkeys(payload.source_document_ids))
-            found = self._profile_documents.count_existing(unique_ids)
+            found = self._profile_documents.count_existing(unique_ids, actor.id)
             if found != len(unique_ids):
                 # The defensive check 04_API_CONTRACT.md describes. A 400 rather
                 # than a 404 because the offending value is in the request body.

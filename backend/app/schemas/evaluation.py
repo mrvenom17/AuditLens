@@ -11,7 +11,7 @@ all, so there is no name a client could send that would bind to it.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -79,11 +79,15 @@ class ControlDefinitionResponse(ORMModel):
     freshness_window_days: int | None
     corpus_version: str
     superseded_by: uuid.UUID | None
+    owner_id: uuid.UUID | None
+    is_template: bool
     created_at: datetime
 
 
 class ControlDefinitionCreate(BaseModel):
-    """04_API_CONTRACT.md → POST /api/control-definitions (Admin only).
+    """One authored control: an Admin's template, a row of a user's import, or a
+    superseding version (04_API_CONTRACT.md, ADR-016). Never carries an owner —
+    that comes from the Actor.
 
     There is deliberately no AI-assisted "auto-populate rules" path anywhere
     near this model. 01_REQUIREMENTS.md calls human authorship of rules the
@@ -99,6 +103,11 @@ class ControlDefinitionCreate(BaseModel):
     evidence_requirements: list[EvidenceRequirementSpec] = Field(default_factory=list)
     facts: list[FactSpec] = Field(default_factory=list)
     rules: list[RuleSpec] = Field(default_factory=list)
+    # Same shape as `rules`; the service checks them against the profile schema.
+    # Accepted here so superseding a control cannot silently drop its conditions
+    # and make it apply universally.
+    applicability_conditions: list[RuleSpec] = Field(default_factory=list)
+    assessment_procedures: list[str] = Field(default_factory=list)
     freshness_window_days: int | None = Field(default=None, ge=1, le=3650)
     corpus_version: str | None = Field(default=None, max_length=40)
 
@@ -131,6 +140,28 @@ class ControlDefinitionCreate(BaseModel):
                 f"rules reference facts not declared on this control: {', '.join(unknown)}"
             )
         return self
+
+
+class ControlCloneRequest(BaseModel):
+    """ADR-016(b): copy shared templates into the caller's own corpus."""
+
+    control_ids: list[str] = Field(default_factory=list, max_length=1000)
+    all: bool = False
+
+    @model_validator(mode="after")
+    def _exactly_one_selection(self) -> ControlCloneRequest:
+        if self.all == bool(self.control_ids):
+            raise ValueError("send either control_ids or all=true")
+        return self
+
+
+class ControlImportRequest(BaseModel):
+    """ADR-016(c): the corpus-file shape `app.corpus.loader` reads, owned by the
+    caller."""
+
+    corpus_version: str = Field(min_length=1, max_length=40)
+    effective_date: date | None = None
+    requirements: list[ControlDefinitionCreate] = Field(min_length=1, max_length=1000)
 
 
 class EvidenceFactResponse(ORMModel):

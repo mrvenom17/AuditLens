@@ -2,9 +2,10 @@
 
 05_SECURITY.md §10.1 rates cross-audit data access as the only *Critical*
 threat in the model, and 03_DATA_MODEL.md §8.2 specifies exactly how it is
-prevented: every audit-scoped query joins against `AuditAssignment`
-(or checks for reviewer/admin) *in the query itself*, never by fetching rows and
-filtering them in Python afterwards.
+prevented: every audit-scoped query joins against `AuditAssignment` *in the
+query itself*, never by fetching rows and filtering them in Python afterwards.
+Since ADR-016 that join is the only path for every role — there is no Reviewer
+or Admin bypass.
 
 Everything in this module exists to make that the path of least resistance. A
 repository method that forgets to scope does not silently return another
@@ -36,16 +37,13 @@ if TYPE_CHECKING:
 
 
 def visible_audit_ids(actor: Actor) -> Select[tuple[uuid.UUID]]:
-    """A subquery of the audit ids this actor may see.
+    """A subquery of the audit ids this actor may see: their assignments,
+    whatever their role (ADR-016).
 
-    Reviewers and Admins see every audit (03_DATA_MODEL.md §8.2), so their
-    subquery is unrestricted. An Auditor's is restricted to their assignments.
     Returning a Select rather than a list of ids is the point: it composes into
     the caller's query and is evaluated by Postgres, so no id ever round-trips
     through application memory to be compared there.
     """
-    if actor.sees_all_audits:
-        return select(Audit.id)
     return select(AuditAssignment.audit_id).where(AuditAssignment.user_id == actor.id)
 
 
@@ -57,8 +55,6 @@ def scope_to_actor[S: Select[Any]](stmt: S, audit_id_column: Any, actor: Actor) 
     audit-scoped table has such a column by construction
     (03_DATA_MODEL.md §8.1).
     """
-    if actor.sees_all_audits:
-        return stmt
     return stmt.where(audit_id_column.in_(visible_audit_ids(actor)))
 
 
@@ -111,8 +107,6 @@ class AuditScopedRepository:
 
 def has_audit_access(db: DBSession, audit_id: uuid.UUID, actor: Actor) -> bool:
     """Whether the actor may access this audit, decided in one query."""
-    if actor.sees_all_audits:
-        return bool(db.scalar(select(exists().where(Audit.id == audit_id))))
     return bool(
         db.scalar(
             select(

@@ -1,8 +1,10 @@
 """ControlDefinition — the machine-readable control corpus (03_DATA_MODEL.md).
 
-This is firm-wide reference data, not client data, so it carries no ownership
-rules and no audit scoping. A corpus update inserts rows under a new
-`corpus_version` rather than mutating existing ones, so a past audit always
+This is reference data, not client data, so it carries no audit scoping. It is
+owner-scoped instead (ADR-016): a row with no `owner_id` is a shared template an
+Admin maintains, and a row with one belongs to that user alone. A corpus update
+inserts rows under a new `corpus_version` rather than mutating existing ones, so
+a past audit always
 cites the text — and the rules — that were actually in effect when it ran.
 
 What makes this entity different from the prior revision's PCIRequirement is
@@ -43,7 +45,15 @@ from app.models.enums import EvaluationMode
 class ControlDefinition(Base):
     __tablename__ = "control_definitions"
     __table_args__ = (
-        UniqueConstraint("control_id", "corpus_version", name="uq_clause_per_version"),
+        # Per owner, so a user's clone does not collide with its template.
+        # NULLS NOT DISTINCT keeps templates (owner NULL) unique among themselves.
+        UniqueConstraint(
+            "control_id",
+            "corpus_version",
+            "owner_id",
+            name="uq_clause_per_version_owner",
+            postgresql_nulls_not_distinct=True,
+        ),
         Index("ix_control_definitions_family", "requirement_family"),
         Index("ix_control_definitions_mode", "evaluation_mode"),
         # Belt and suspenders, per TASK-102: the service layer validates this at
@@ -129,7 +139,19 @@ class ControlDefinition(Base):
         ForeignKey("control_definitions.id", ondelete="RESTRICT"),
         nullable=True,
     )
+    # ADR-016: NULL is a shared template; otherwise the one user who may see and
+    # supersede this row. Always derived from the Actor, never a request body.
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = created_at_column()
+
+    @property
+    def is_template(self) -> bool:
+        return self.owner_id is None
 
     @property
     def is_machine_evaluable(self) -> bool:

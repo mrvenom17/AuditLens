@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import CursorResult, delete, func, select
+from sqlalchemy import CursorResult, Select, delete, exists, func, select
 from sqlalchemy.orm import Session as DBSession
 
 from app.models.corpus import ControlDefinition
@@ -18,44 +18,74 @@ if TYPE_CHECKING:
 
 
 class CorpusRepository:
-    """Firm-wide reference data — not audit-scoped, so no Actor is needed
-    (03_DATA_MODEL.md → ControlDefinition: Ownership Rules N/A)."""
+    """Control definitions are not audit-scoped, so no Actor is needed — but
+    since ADR-016 they are owner-scoped: a row with no `owner_id` is a shared
+    template, a row with one belongs to that user and no one else. Every method
+    here is one of those two views; there is no unscoped read."""
 
     def __init__(self, db: DBSession) -> None:
         self._db = db
 
-    def current_version(self) -> str | None:
-        """The newest corpus version present, used when a new audit is
-        scoped. Past audits keep citing whatever version they used."""
+    def template_corpus(self) -> list[ControlDefinition]:
+        return self._ordered(self._templates())
+
+    def scoping_corpus(self, owner_id: uuid.UUID) -> list[ControlDefinition]:
+        """The controls an audit created by `owner_id` is scoped against.
+
+        The owner's own live rows if they have any, otherwise the templates.
+        Never a mix — a clone and its template would both be in scope with
+        nothing to say which wins — and never another user's rows.
+        """
+        return self._ordered(self._for_scoping(owner_id))
+
+    def find_for_scoping(self, owner_id: uuid.UUID, control_id: str) -> ControlDefinition | None:
         return self._db.scalar(
-            select(ControlDefinition.corpus_version)
-            .order_by(ControlDefinition.corpus_version.desc())
-            .limit(1)
+            self._for_scoping(owner_id).where(ControlDefinition.control_id == control_id)
         )
 
-    def list_by_version(self, version: str) -> list[ControlDefinition]:
-        return list(
+    def owned_control_ids(self, owner_id: uuid.UUID) -> set[str]:
+        return set(
             self._db.scalars(
-                select(ControlDefinition)
-                .where(ControlDefinition.corpus_version == version)
-                .order_by(ControlDefinition.requirement_family, ControlDefinition.control_id)
-            ).all()
-        )
-
-    def get_by_clause_ids(self, clause_ids: list[str], version: str) -> list[ControlDefinition]:
-        if not clause_ids:
-            return []
-        return list(
-            self._db.scalars(
-                select(ControlDefinition).where(
-                    ControlDefinition.control_id.in_(clause_ids),
-                    ControlDefinition.corpus_version == version,
+                select(ControlDefinition.control_id).where(
+                    ControlDefinition.owner_id == owner_id,
+                    ControlDefinition.superseded_by.is_(None),
                 )
             ).all()
         )
 
-    def get(self, requirement_id: uuid.UUID) -> ControlDefinition | None:
-        return self._db.get(ControlDefinition, requirement_id)
+    def list_by_version(self, version: str) -> list[ControlDefinition]:
+        return self._ordered(
+            select(ControlDefinition).where(
+                ControlDefinition.owner_id.is_(None), ControlDefinition.corpus_version == version
+            )
+        )
+
+    def _templates(self) -> Select[tuple[ControlDefinition]]:
+        """Templates at their newest version. Past audits keep citing whatever
+        version they used."""
+        newest = (
+            select(func.max(ControlDefinition.corpus_version))
+            .where(ControlDefinition.owner_id.is_(None))
+            .scalar_subquery()
+        )
+        return select(ControlDefinition).where(
+            ControlDefinition.owner_id.is_(None), ControlDefinition.corpus_version == newest
+        )
+
+    def _for_scoping(self, owner_id: uuid.UUID) -> Select[tuple[ControlDefinition]]:
+        if self._db.scalar(select(exists().where(ControlDefinition.owner_id == owner_id))):
+            return select(ControlDefinition).where(
+                ControlDefinition.owner_id == owner_id,
+                ControlDefinition.superseded_by.is_(None),
+            )
+        return self._templates()
+
+    def _ordered(self, stmt: Select[tuple[ControlDefinition]]) -> list[ControlDefinition]:
+        return list(
+            self._db.scalars(
+                stmt.order_by(ControlDefinition.requirement_family, ControlDefinition.control_id)
+            ).all()
+        )
 
 
 class ScopedRequirementRepository(AuditScopedRepository):

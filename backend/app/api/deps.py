@@ -46,12 +46,6 @@ class Actor:
     def is_admin(self) -> bool:
         return self.role == Role.admin
 
-    @property
-    def sees_all_audits(self) -> bool:
-        """03_DATA_MODEL.md §8.2: Reviewers see all audits; Admins see all
-        for support purposes, with their access logged distinctly."""
-        return self.role in (Role.reviewer, Role.admin)
-
 
 def get_auth_service(db: Annotated[DBSession, Depends(get_db)]) -> AuthService:
     return AuthService(db)
