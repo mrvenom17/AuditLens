@@ -66,7 +66,8 @@ services:
       ENVIRONMENT: production
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
-      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY must be set}
+      # Optional: blank runs the deterministic core with template fallbacks.
+      LLM_API_KEY: ${LLM_API_KEY:-}
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:?CORS_ALLOWED_ORIGIN must be set}
       FILE_STORAGE_PATH: /data/evidence
     volumes:
@@ -92,7 +93,8 @@ services:
       ENVIRONMENT: production
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
       SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set}
-      LLM_API_KEY: ${LLM_API_KEY:?LLM_API_KEY must be set}
+      # Optional: blank runs the deterministic core with template fallbacks.
+      LLM_API_KEY: ${LLM_API_KEY:-}
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:?CORS_ALLOWED_ORIGIN must be set}
       FILE_STORAGE_PATH: /data/evidence
       HF_HOME: /models
@@ -154,6 +156,7 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       PGDATABASE: ${POSTGRES_DB:-auditlens}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
     volumes:
       - ./backups:/backups
       - ./scripts:/scripts:ro

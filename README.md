@@ -159,7 +159,7 @@ Every setting lives in `backend/.env`. `.env` is gitignored;
 
 | Variable | Default | Notes |
 |---|---|---|
-| `LLM_API_KEY` | *(blank)* | Anthropic key. Optional — see below. |
+| `LLM_API_KEY` | *(blank)* | Anthropic key. Optional in every environment, production included — see below. |
 | `LLM_MODEL` | `claude-sonnet-5` | |
 | `EMBEDDING_MODEL_PATH` | `BAAI/bge-small-en-v1.5` | Self-hosted, worker only. |
 | `EMBEDDING_DIMENSIONS` | `384` | Must match the model. |

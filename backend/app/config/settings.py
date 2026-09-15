@@ -116,8 +116,9 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL is still the development default")
         if len(self.SESSION_SECRET.get_secret_value()) < 32:
             problems.append("SESSION_SECRET must be at least 32 bytes (09_DEPLOYMENT.md)")
-        if not self.LLM_API_KEY.get_secret_value():
-            problems.append("LLM_API_KEY is not set")
+        # LLM_API_KEY is deliberately not required: running without one is a
+        # supported mode in every environment (README → Running without an API
+        # key), and the deterministic core never calls a model.
         if self.CORS_ALLOWED_ORIGIN.startswith("http://"):
             problems.append(
                 "CORS_ALLOWED_ORIGIN must be https in production (05_SECURITY.md §10.9)"
