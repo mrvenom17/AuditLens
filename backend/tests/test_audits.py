@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session as DBSession
 
-from app.models.audit import Audit
+from app.models.audit import Audit, AuditAssignment
 from app.models.enums import AuditStatus, Role
 
 PASSWORD = "correct-horse-battery-staple"
@@ -23,6 +23,12 @@ PASSWORD = "correct-horse-battery-staple"
 def login(client: TestClient, user: Any) -> None:
     response = client.post("/api/auth/login", json={"email": user.email, "password": PASSWORD})
     assert response.status_code == 200, response.text
+
+
+def assign(db: DBSession, audit: Any, user: Any) -> None:
+    """ADR-016: a Reviewer reaches an audit only through an assignment."""
+    db.add(AuditAssignment(audit_id=audit.id, user_id=user.id))
+    db.flush()
 
 
 VALID_PAYLOAD = {
@@ -232,15 +238,16 @@ class TestReadAudit:
 
         assert response.status_code == 404
 
-    def test_reviewer_can_read_any_audit(
+    def test_unassigned_reviewer_cannot_read_an_audit(
         self, api_client: TestClient, make_user: Any, make_audit: Any
     ) -> None:
+        """ADR-016: formerly a Reviewer could read any audit."""
         owner = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(owner)
         login(api_client, reviewer)
 
-        assert api_client.get(f"/api/audits/{audit.id}").status_code == 200
+        assert api_client.get(f"/api/audits/{audit.id}").status_code == 403
 
     def test_unauthenticated_read_is_rejected(
         self, api_client: TestClient, make_user: Any, make_audit: Any
@@ -292,17 +299,21 @@ class TestListAudits:
 
         assert "tech_stack_summary" not in body["items"][0]
 
-    def test_reviewer_sees_all(
-        self, api_client: TestClient, make_user: Any, make_audit: Any
+    def test_reviewer_sees_only_assigned_audits(
+        self, api_client: TestClient, db: DBSession, make_user: Any, make_audit: Any
     ) -> None:
+        """ADR-016: formerly a Reviewer's list held every audit at the firm."""
         a = make_user(Role.auditor, password=PASSWORD)
         b = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
-        make_audit(a)
+        assign(db, make_audit(a, client_name="Assigned"), reviewer)
         make_audit(b)
         login(api_client, reviewer)
 
-        assert api_client.get("/api/audits").json()["total"] == 2
+        body = api_client.get("/api/audits").json()
+
+        assert body["total"] == 1
+        assert [e["client_name"] for e in body["items"]] == ["Assigned"]
 
     def test_status_filter_applies(
         self, api_client: TestClient, make_user: Any, make_audit: Any
@@ -325,13 +336,14 @@ class TestListAudits:
 
 
 class TestAssignments:
-    def test_reviewer_can_assign_a_user(
-        self, api_client: TestClient, make_user: Any, make_audit: Any
+    def test_assigned_reviewer_can_assign_a_user(
+        self, api_client: TestClient, db: DBSession, make_user: Any, make_audit: Any
     ) -> None:
         owner = make_user(Role.auditor, password=PASSWORD)
         colleague = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(owner)
+        assign(db, audit, reviewer)
         login(api_client, reviewer)
 
         response = api_client.post(
@@ -360,11 +372,12 @@ class TestAssignments:
         assert api_client.get(f"/api/audits/{audit.id}").status_code == 403
 
     def test_duplicate_assignment_returns_409(
-        self, api_client: TestClient, make_user: Any, make_audit: Any
+        self, api_client: TestClient, db: DBSession, make_user: Any, make_audit: Any
     ) -> None:
         owner = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(owner)
+        assign(db, audit, reviewer)
         login(api_client, reviewer)
 
         response = api_client.post(
@@ -376,11 +389,12 @@ class TestAssignments:
         assert response.json()["error"]["code"] == "ALREADY_ASSIGNED"
 
     def test_assigning_an_unknown_user_returns_404(
-        self, api_client: TestClient, make_user: Any, make_audit: Any
+        self, api_client: TestClient, db: DBSession, make_user: Any, make_audit: Any
     ) -> None:
         owner = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(owner)
+        assign(db, audit, reviewer)
         login(api_client, reviewer)
 
         response = api_client.post(
@@ -391,11 +405,12 @@ class TestAssignments:
         assert response.status_code == 404
 
     def test_unassigning_revokes_access(
-        self, api_client: TestClient, make_user: Any, make_audit: Any
+        self, api_client: TestClient, db: DBSession, make_user: Any, make_audit: Any
     ) -> None:
         owner = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(owner)
+        assign(db, audit, reviewer)
         login(api_client, reviewer)
 
         removed = api_client.delete(f"/api/audits/{audit.id}/assignments/{owner.id}")
@@ -405,12 +420,13 @@ class TestAssignments:
         assert api_client.get(f"/api/audits/{audit.id}").status_code == 403
 
     def test_cannot_assign_to_a_finalized_audit(
-        self, api_client: TestClient, make_user: Any, make_audit: Any
+        self, api_client: TestClient, db: DBSession, make_user: Any, make_audit: Any
     ) -> None:
         owner = make_user(Role.auditor, password=PASSWORD)
         colleague = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(owner, status=AuditStatus.finalized)
+        assign(db, audit, reviewer)
         login(api_client, reviewer)
 
         response = api_client.post(

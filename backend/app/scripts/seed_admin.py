@@ -13,6 +13,8 @@ the same hashing code the login path verifies against.
 
 Usage:
     python -m app.scripts.seed_admin create --email a@firm.com --name "Ada" --role admin
+    python -m app.scripts.seed_admin create --email t@x.com --name "Tess" --role reviewer \\
+        --clone-starter-corpus
     python -m app.scripts.seed_admin reset-password --email a@firm.com
     python -m app.scripts.seed_admin list
 """
@@ -29,6 +31,7 @@ from app.auth.password import hash_password
 from app.db.session import session_scope
 from app.models.enums import Role
 from app.repositories.user import SessionRepository, UserRepository
+from app.services.control_corpus import ControlCorpusService
 
 MIN_PASSWORD_LENGTH = 12
 
@@ -59,7 +62,7 @@ def _prompt_password() -> str:
     return first
 
 
-def create_user(email: str, name: str, role: Role) -> None:
+def create_user(email: str, name: str, role: Role, *, clone_starter_corpus: bool = False) -> None:
     with session_scope() as db:
         users = UserRepository(db)
         if users.get_by_email(email) is not None:
@@ -69,6 +72,12 @@ def create_user(email: str, name: str, role: Role) -> None:
             email=email, password_hash=hash_password(password), name=name, role=role
         )
         print(f"Created {role.value} account {user.email} (id {user.id}).")
+        if clone_starter_corpus:
+            # ADR-016: without this a new pilot user scopes against the shared
+            # templates until they clone or import — which works, but leaves
+            # them nothing of their own to edit.
+            cloned = ControlCorpusService(db).clone_templates(user.id)
+            print(f"Cloned {len(cloned)} starter controls into their corpus.")
 
 
 def reset_password(email: str) -> None:
@@ -102,6 +111,11 @@ def main() -> None:
     create.add_argument(
         "--role", required=True, choices=[r.value for r in Role], help="auditor, reviewer or admin"
     )
+    create.add_argument(
+        "--clone-starter-corpus",
+        action="store_true",
+        help="copy the shared template corpus into the new account (ADR-016)",
+    )
 
     reset = sub.add_parser("reset-password", help="reset an account's password")
     reset.add_argument("--email", required=True)
@@ -110,7 +124,9 @@ def main() -> None:
 
     args = parser.parse_args()
     if args.command == "create":
-        create_user(args.email, args.name, Role(args.role))
+        create_user(
+            args.email, args.name, Role(args.role), clone_starter_corpus=args.clone_starter_corpus
+        )
     elif args.command == "reset-password":
         reset_password(args.email)
     else:

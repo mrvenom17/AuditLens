@@ -33,9 +33,10 @@ Unchanged in substance, renamed foreign key (`audit_id`).
 - `corpus_version` (string, not null)
 - `embedding` (vector — used only for evidence discovery/RAG, never for evaluation)
 - `superseded_by` (FK → ControlDefinition.id, nullable — versioning chain)
+- `owner_id` (FK → User.id, nullable — NULL means a shared template; ADR-016)
 
 **Validation:** `evaluation_mode=DETERMINISTIC` requires non-empty `rules` and `facts` (01_REQUIREMENTS.md → Machine-Readable Control Definition). Enforced at the service layer at authoring time.
-**Ownership Rules:** Admin-authored; firm-wide reference data.
+**Ownership Rules (ADR-016):** templates (`owner_id` NULL) are readable by everyone and written only by an Admin. Owned rows (from clone or import) are visible to and superseded only by their owner — no other user, Admin included, can see them. Unique on `(control_id, corpus_version, owner_id)`, nulls not distinct.
 **Lifecycle:** versioned via `superseded_by`, never mutated in place once any `ScopedControl` references it.
 **Deletion Strategy:** never deleted once referenced by any Audit.
 
@@ -164,7 +165,7 @@ Finding
 ```
 
 ## 8.2 Ownership Model
-Unchanged in structure from the prior revision (audit-assignment-based filtering at the query level). One addition specific to this architecture: **`ControlEvaluation.result` has no API write path at all** — it is not merely access-controlled, it is architecturally unreachable from any client request, written only by the internal rule-engine service. This is a stronger guarantee than a permission check and should be implemented as such (e.g., no Pydantic schema for creating/updating this field exists on any route).
+Unchanged in structure from the prior revision (audit-assignment-based filtering at the query level), except that since ADR-016 assignment is the **only** path for every role — Reviewers and Admins no longer see all audits. One addition specific to this architecture: **`ControlEvaluation.result` has no API write path at all** — it is not merely access-controlled, it is architecturally unreachable from any client request, written only by the internal rule-engine service. This is a stronger guarantee than a permission check and should be implemented as such (e.g., no Pydantic schema for creating/updating this field exists on any route).
 
 ## 8.3 Data Integrity
 Same transactional principles as the prior revision. Addition: writing a `ControlEvaluation` and its `EvidenceGate` check result happen in one transaction — a `ControlEvaluation` row must never exist with a null `gate_status`, even transiently.

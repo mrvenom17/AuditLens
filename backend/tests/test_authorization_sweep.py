@@ -135,11 +135,17 @@ NON_SCOPED_OPERATIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/admin/users"): "admin role gate",
     ("POST", "/api/admin/users"): "admin role gate",
     ("PATCH", "/api/admin/users/{user_id}"): "admin role gate",
-    # Firm-wide reference data, not audit-owned: the control corpus is the
-    # published standard's mechanics, readable by any authenticated user and
-    # writable only by an Admin (04_API_CONTRACT.md).
-    ("GET", "/api/control-definitions"): "firm-wide corpus, any authenticated user",
-    ("POST", "/api/control-definitions"): "admin role gate, firm-wide corpus",
+    # Owner-scoped rather than audit-scoped (ADR-016): shared templates plus the
+    # caller's own controls; other users' controls are invisible. Covered in
+    # test_per_user_tenancy.py.
+    ("GET", "/api/control-definitions"): "templates + the caller's own controls",
+    ("POST", "/api/control-definitions"): "admin role gate, shared template",
+    ("POST", "/api/control-definitions/clone-template"): "creates rows owned by the caller",
+    ("POST", "/api/control-definitions/import"): "creates rows owned by the caller",
+    (
+        "POST",
+        "/api/control-definitions/{control_definition_id}/supersede",
+    ): "owner-scoped; 404 for another user's control",
 }
 
 # Operations behind the admin role gate. Kept separate from the audit
@@ -407,61 +413,64 @@ class TestCrossAuditIsolation:
             )
 
 
-class TestReviewerAndAdminVisibility:
-    @pytest.mark.parametrize(
-        "route",
-        [r for r in AUDIT_SCOPED if r.method == "GET"],
-        ids=lambda r: f"{r.method} {r.template}",
-    )
-    def test_reviewer_may_read_any_audit_without_an_assignment(
-        self, api_client: TestClient, populated_audit: dict[str, Any], route: ScopedRoute
-    ) -> None:
-        """03_DATA_MODEL.md §8.2: Reviewers see all audits at the firm."""
-        setup = populated_audit
-        login(api_client, setup["reviewer"])
+class TestNoReviewerOrAdminBypass:
+    """ADR-016: the sweep above, repeated for the roles that used to see every
+    audit. Pilot users are strangers to each other, so a Reviewer or Admin with
+    no assignment is exactly as much an outsider as an unassigned Auditor."""
 
-        url = resolve(route, setup, setup["owner"].id)
-        response = call(api_client, route, url, setup)
-
-        expected = (404,) if route.template.endswith("/report") else (200,)
-        assert response.status_code in expected
-
-    @pytest.mark.parametrize(
-        "route",
-        [r for r in AUDIT_SCOPED if r.method == "GET"],
-        ids=lambda r: f"{r.method} {r.template}",
-    )
-    def test_admin_may_read_any_audit_for_support(
+    @pytest.mark.parametrize("role", [Role.reviewer, Role.admin])
+    @pytest.mark.parametrize("route", AUDIT_SCOPED, ids=lambda r: f"{r.method} {r.template}")
+    def test_unassigned_reviewer_or_admin_is_denied_on_every_scoped_operation(
         self,
         api_client: TestClient,
         make_user: Any,
         populated_audit: dict[str, Any],
         route: ScopedRoute,
+        role: Role,
     ) -> None:
         setup = populated_audit
-        admin = make_user(Role.admin, password=PASSWORD)
-        login(api_client, admin)
+        login(api_client, make_user(role, password=PASSWORD))
 
         url = resolve(route, setup, setup["owner"].id)
         response = call(api_client, route, url, setup)
 
-        expected = (404,) if route.template.endswith("/report") else (200,)
-        assert response.status_code in expected
+        assert response.status_code in (403, 404), (
+            f"{route.method} {route.template} returned {response.status_code} "
+            f"to an unassigned {role.value}"
+        )
+        assert "Confidential Client Ltd" not in response.text
+
+    @pytest.mark.parametrize("role", [Role.reviewer, Role.admin])
+    def test_unassigned_reviewer_or_admin_sees_no_audit_in_the_list(
+        self,
+        api_client: TestClient,
+        make_user: Any,
+        populated_audit: dict[str, Any],
+        role: Role,
+    ) -> None:
+        login(api_client, make_user(role, password=PASSWORD))
+
+        listing = api_client.get("/api/audits").json()
+
+        assert (listing["items"], listing["total"]) == ([], 0)
 
     def test_admin_audit_access_is_logged_distinctly(
         self,
         api_client: TestClient,
+        db: DBSession,
         make_user: Any,
         populated_audit: dict[str, Any],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """03_DATA_MODEL.md §8.2: "every Admin access to audit content is
-        logged distinctly from normal Reviewer access (Admins are not expected
-        to routinely view client evidence)"."""
+        logged distinctly from normal Reviewer access". Since ADR-016 an Admin
+        reaches audit content only by being assigned, and it is still flagged."""
         import logging
 
         setup = populated_audit
         admin = make_user(Role.admin, password=PASSWORD)
+        db.add(AuditAssignment(audit_id=setup["audit"].id, user_id=admin.id))
+        db.flush()
         login(api_client, admin)
 
         with caplog.at_level(logging.WARNING, logger="auditlens.audit"):
@@ -472,6 +481,7 @@ class TestReviewerAndAdminVisibility:
     def test_reviewer_access_is_not_logged_as_admin_access(
         self,
         api_client: TestClient,
+        db: DBSession,
         populated_audit: dict[str, Any],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
@@ -480,6 +490,8 @@ class TestReviewerAndAdminVisibility:
         import logging
 
         setup = populated_audit
+        db.add(AuditAssignment(audit_id=setup["audit"].id, user_id=setup["reviewer"].id))
+        db.flush()
         login(api_client, setup["reviewer"])
 
         with caplog.at_level(logging.WARNING, logger="auditlens.audit"):
@@ -545,7 +557,7 @@ class TestRoleGates:
 
         assert response.status_code == 403
 
-    def test_admin_cannot_finalize_despite_seeing_everything(
+    def test_admin_cannot_finalize(
         self, api_client: TestClient, make_user: Any, populated_audit: dict[str, Any]
     ) -> None:
         """00_PRODUCT.md §5.3: sign-off authority is a role property, not an

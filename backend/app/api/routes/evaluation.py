@@ -22,9 +22,11 @@ from app.models.enums import EvaluationMode, VerificationStatus
 from app.repositories.evaluation import ControlEvaluationRepository, EvidenceFactRepository
 from app.schemas.common import ErrorResponse
 from app.schemas.evaluation import (
+    ControlCloneRequest,
     ControlDefinitionCreate,
     ControlDefinitionResponse,
     ControlEvaluationResponse,
+    ControlImportRequest,
     EvaluateResponse,
     EvidenceFactResponse,
 )
@@ -60,10 +62,11 @@ def list_control_definitions(
 ) -> list[ControlDefinitionResponse]:
     """The machine-readable corpus, including `facts` and `rules`.
 
-    Readable by any authenticated user: these are the published standard's
-    mechanics, not client data (04_API_CONTRACT.md).
+    ADR-016: shared templates plus the caller's own controls. Another user's
+    custom controls never appear, whatever the caller's role.
     """
     controls = service.list_controls(
+        actor,
         evaluation_mode=evaluation_mode,
         requirement_family=requirement_family,
         corpus_version=corpus_version,
@@ -103,6 +106,75 @@ def create_control_definition(
     its own check as well, for callers that are not HTTP requests.
     """
     control = service.create(payload, actor)
+    db.commit()
+    return ControlDefinitionResponse.model_validate(control)
+
+
+@router.post(
+    "/api/control-definitions/clone-template",
+    response_model=list[ControlDefinitionResponse],
+    status_code=status.HTTP_201_CREATED,
+    responses={400: {"model": ErrorResponse, "description": "VALIDATION_ERROR"}},
+)
+def clone_template_controls(
+    actor: CurrentActor,
+    payload: ControlCloneRequest,
+    service: Corpus,
+    db: Annotated[DBSession, Depends(get_db)],
+) -> list[ControlDefinitionResponse]:
+    """Copy shared templates into the caller's own corpus (ADR-016). Returns only
+    the rows created; controls the caller already has are skipped."""
+    controls = service.clone_templates(actor.id, None if payload.all else payload.control_ids)
+    db.commit()
+    return [ControlDefinitionResponse.model_validate(c) for c in controls]
+
+
+@router.post(
+    "/api/control-definitions/import",
+    response_model=list[ControlDefinitionResponse],
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "VALIDATION_ERROR | DETERMINISTIC_CONTROL_MISSING_RULES",
+        },
+    },
+)
+def import_control_definitions(
+    actor: CurrentActor,
+    payload: ControlImportRequest,
+    service: Corpus,
+    db: Annotated[DBSession, Depends(get_db)],
+) -> list[ControlDefinitionResponse]:
+    """Import a ruleset owned by the caller (ADR-016). All-or-nothing: one bad
+    row rejects the whole file."""
+    controls = service.import_controls(payload, actor)
+    db.commit()
+    return [ControlDefinitionResponse.model_validate(c) for c in controls]
+
+
+@router.post(
+    "/api/control-definitions/{control_definition_id}/supersede",
+    response_model=ControlDefinitionResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"model": ErrorResponse, "description": "VALIDATION_ERROR"},
+        403: {"model": ErrorResponse, "description": "FORBIDDEN — template, caller not Admin"},
+        404: {"model": ErrorResponse, "description": "NOT_FOUND — includes other users' rows"},
+        409: {"model": ErrorResponse, "description": "ALREADY_SUPERSEDED"},
+    },
+)
+def supersede_control_definition(
+    control_definition_id: uuid.UUID,
+    actor: CurrentActor,
+    payload: ControlDefinitionCreate,
+    service: Corpus,
+    db: Annotated[DBSession, Depends(get_db)],
+) -> ControlDefinitionResponse:
+    """The only way to change a control: a new version, with the old row left
+    exactly as past audits cited it. Owners supersede their own rows; only an
+    Admin supersedes a template."""
+    control = service.supersede(control_definition_id, payload, actor)
     db.commit()
     return ControlDefinitionResponse.model_validate(control)
 

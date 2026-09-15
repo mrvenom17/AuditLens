@@ -492,9 +492,10 @@ class TestReviewAuthorization:
         response = api_client.get(f"/api/findings/{uuid.uuid4()}")
         assert response.status_code == 404
 
-    def test_reviewer_may_act_on_any_audit(
+    def test_unassigned_reviewer_cannot_review(
         self, api_client: TestClient, make_user: Any, audit_with_draft: dict[str, Any]
     ) -> None:
+        """ADR-016: formerly a Reviewer could act on any audit."""
         unassigned_reviewer = make_user(Role.reviewer, password=PASSWORD)
         login(api_client, unassigned_reviewer)
 
@@ -502,7 +503,7 @@ class TestReviewAuthorization:
             f"/api/findings/{audit_with_draft['finding'].id}/review", json={"action": "approve"}
         )
 
-        assert response.status_code == 200
+        assert response.status_code == 403
 
 
 class TestReviewQueue:

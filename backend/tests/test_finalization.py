@@ -118,8 +118,7 @@ class TestFinalizeIsReviewerOnly:
     ) -> None:
         """00_PRODUCT.md §5.3: an Admin "cannot finalize audits unless also
         a Reviewer — sign-off authority is a role property, not an escalation
-        path." An Admin sees every audit, so this is the case where
-        visibility must not be mistaken for authority."""
+        path." Denied by role before any assignment is even considered."""
         setup = ready_audit
         admin = make_user(Role.admin, password=PASSWORD)
         login(api_client, admin)
@@ -150,7 +149,7 @@ class TestFinalizeIsReviewerOnly:
 
         assert db.scalar(select(func.count()).select_from(Report)) == 0
 
-    def test_unassigned_reviewer_may_still_finalize(
+    def test_unassigned_reviewer_cannot_finalize(
         self,
         api_client: TestClient,
         db: DBSession,
@@ -158,9 +157,9 @@ class TestFinalizeIsReviewerOnly:
         make_audit: Any,
         make_finding: Any,
     ) -> None:
-        """A Reviewer's authority is firm-wide (03_DATA_MODEL.md §8.2: Reviewers
-        see all audits), so finalization must not additionally require an
-        assignment row — that would make sign-off depend on bookkeeping."""
+        """ADR-016 reversed the old rule that a Reviewer's authority is
+        firm-wide: pilot users are strangers, so signing off someone else's
+        audit requires being assigned to it like any other access."""
         auditor = make_user(Role.auditor, password=PASSWORD)
         reviewer = make_user(Role.reviewer, password=PASSWORD)
         audit = make_audit(auditor, status=AuditStatus.in_progress)
@@ -174,7 +173,8 @@ class TestFinalizeIsReviewerOnly:
 
         response = api_client.post(f"/api/audits/{audit.id}/finalize")
 
-        assert response.status_code == 200, response.text
+        assert response.status_code == 403, response.text
+        assert db.scalar(select(func.count()).select_from(Report)) == 0
 
 
 class TestUnresolvedFindingsBlockFinalization:

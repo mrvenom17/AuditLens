@@ -155,33 +155,43 @@ class TestAuditorIsolation:
         assert repo.get_scoped(setup["audit_a"].id, actor_a) is None
 
 
-class TestReviewerAndAdminVisibility:
-    def test_reviewer_sees_every_audit(
+class TestNoRoleBypass:
+    """ADR-016: assignment is the only path to an audit, for every role. These
+    replace the former "Reviewers and Admins see every audit" tests, which
+    asserted exactly the bypass that decision removed."""
+
+    @pytest.mark.parametrize("role", [Role.reviewer, Role.admin])
+    def test_an_unassigned_reviewer_or_admin_sees_no_audit(
+        self,
+        db: DBSession,
+        repo: AuditRepository,
+        make_user: Any,
+        two_auditors_two_audits: dict[str, Any],
+        role: Role,
+    ) -> None:
+        setup = two_auditors_two_audits
+        actor = actor_for(make_user(role))
+
+        items, total = repo.list_scoped(actor)
+
+        assert (items, total) == ([], 0)
+        assert repo.get_scoped(setup["audit_a"].id, actor) is None
+        assert has_audit_access(db, setup["audit_b"].id, actor) is False
+
+    def test_an_assigned_reviewer_sees_exactly_that_audit(
         self,
         repo: AuditRepository,
         make_user: Any,
         two_auditors_two_audits: dict[str, Any],
     ) -> None:
-        """03_DATA_MODEL.md §8.2: Reviewers see all audits at the firm,
-        without needing an assignment row."""
         setup = two_auditors_two_audits
         reviewer = make_user(Role.reviewer)
+        repo.assign(setup["audit_a"].id, reviewer.id)
 
-        _, total = repo.list_scoped(actor_for(reviewer))
+        items, total = repo.list_scoped(actor_for(reviewer))
 
-        assert total == 2
-        assert repo.get_scoped(setup["audit_a"].id, actor_for(reviewer)) is not None
-        assert repo.get_scoped(setup["audit_b"].id, actor_for(reviewer)) is not None
-
-    def test_admin_sees_every_audit(
-        self,
-        repo: AuditRepository,
-        make_user: Any,
-        two_auditors_two_audits: dict[str, Any],
-    ) -> None:
-        admin = make_user(Role.admin)
-        _, total = repo.list_scoped(actor_for(admin))
-        assert total == 2
+        assert total == 1
+        assert [a.id for a in items] == [setup["audit_a"].id]
 
     def test_reviewer_still_cannot_reach_a_nonexistent_audit(
         self, repo: AuditRepository, make_user: Any
@@ -233,15 +243,18 @@ class TestRequireAccess:
             setup["audit_a"].id, actor_for(setup["auditor_a"]), action="read"
         )  # must not raise
 
-    def test_passes_for_a_reviewer_on_any_audit(
+    def test_forbidden_for_an_unassigned_reviewer(
         self,
         repo: AuditRepository,
         make_user: Any,
         two_auditors_two_audits: dict[str, Any],
     ) -> None:
+        """ADR-016: formerly this passed for a Reviewer on any audit."""
         setup = two_auditors_two_audits
         reviewer = make_user(Role.reviewer)
-        repo._require_access(setup["audit_b"].id, actor_for(reviewer), action="read")
+
+        with pytest.raises(ForbiddenError):
+            repo._require_access(setup["audit_b"].id, actor_for(reviewer), action="read")
 
 
 class TestFilteringHappensInSql:
@@ -263,13 +276,14 @@ class TestFilteringHappensInSql:
         assert "audit_assignments" in sql
         assert "WHERE" in sql
 
-    def test_scope_to_actor_leaves_a_reviewer_query_unrestricted(self, make_user: Any) -> None:
-        reviewer = make_user(Role.reviewer)
-        base = select(Audit)
+    @pytest.mark.parametrize("role", [Role.reviewer, Role.admin])
+    def test_scope_to_actor_restricts_every_role(self, make_user: Any, role: Role) -> None:
+        """ADR-016: no role gets the query back unfiltered."""
+        actor = actor_for(make_user(role))
 
-        scoped = scope_to_actor(base, Audit.id, actor_for(reviewer))
+        scoped = scope_to_actor(select(Audit), Audit.id, actor)
 
-        assert str(scoped) == str(base)
+        assert "audit_assignments" in str(scoped)
 
     def test_visible_audit_ids_is_a_subquery_not_a_materialised_list(self, make_user: Any) -> None:
         """Returning a Select is what keeps the comparison inside Postgres. If
@@ -295,7 +309,8 @@ class TestFilteringHappensInSql:
 class TestClientProfileDocumentValidation:
     def test_counts_only_ids_that_exist(self, db: DBSession, make_user: Any) -> None:
         """Backs the `source_document_ids` defensive check at audit
-        creation (04_API_CONTRACT.md → POST /api/audits)."""
+        creation (04_API_CONTRACT.md → POST /api/audits). Since ADR-016 another
+        user's document counts as unknown."""
         from app.repositories.audit import ClientProfileDocumentRepository
 
         uploader = make_user(Role.auditor)
@@ -308,6 +323,7 @@ class TestClientProfileDocumentValidation:
             uploaded_by=uploader.id,
         )
 
-        assert repo.count_existing([document.id]) == 1
-        assert repo.count_existing([document.id, uuid.uuid4()]) == 1
-        assert repo.count_existing([]) == 0
+        assert repo.count_existing([document.id], uploader.id) == 1
+        assert repo.count_existing([document.id, uuid.uuid4()], uploader.id) == 1
+        assert repo.count_existing([], uploader.id) == 0
+        assert repo.count_existing([document.id], make_user(Role.auditor).id) == 0

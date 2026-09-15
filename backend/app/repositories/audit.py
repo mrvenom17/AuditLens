@@ -163,8 +163,8 @@ class AuditRepository(AuditScopedRepository):
 class ClientProfileDocumentRepository:
     """Firm-internal client-file documents (ADR-011 item 6).
 
-    Not audit-scoped: these are the firm's own records, readable by any
-    authenticated staff member in this single-tenant deployment.
+    Not audit-scoped. Where one is referenced, only its uploader may reference
+    it (ADR-016).
     """
 
     def __init__(self, db: DBSession) -> None:
@@ -193,11 +193,12 @@ class ClientProfileDocumentRepository:
     def get(self, document_id: uuid.UUID) -> ClientProfileDocument | None:
         return self._db.get(ClientProfileDocument, document_id)
 
-    def count_existing(self, document_ids: list[uuid.UUID]) -> int:
+    def count_existing(self, document_ids: list[uuid.UUID], uploaded_by: uuid.UUID) -> int:
         """Used to validate `source_document_ids` at audit creation.
 
-        04_API_CONTRACT.md describes this as a defensive check against
-        ID-guessing rather than a cross-tenant boundary — there is one firm.
+        Counts only the caller's own uploads (ADR-016): pilot users are
+        strangers to each other, so another user's document id is treated
+        exactly like one that does not exist.
         """
         if not document_ids:
             return 0
@@ -205,7 +206,10 @@ class ClientProfileDocumentRepository:
             self._db.scalar(
                 select(func.count())
                 .select_from(ClientProfileDocument)
-                .where(ClientProfileDocument.id.in_(document_ids))
+                .where(
+                    ClientProfileDocument.id.in_(document_ids),
+                    ClientProfileDocument.uploaded_by == uploaded_by,
+                )
             )
             or 0
         )

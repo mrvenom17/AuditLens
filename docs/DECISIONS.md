@@ -31,7 +31,7 @@ Low-to-moderate at this stage (no external consumers of internal service boundar
 # ADR-002: Single-tenant for this stage
 
 ## Status
-Accepted
+Accepted — narrowed for the pilot by ADR-016: users no longer share visibility. The rest still stands (no tenant/firm entity, no per-tenant billing).
 
 ## Context
 The product's own build sequence (agreed prior to this documentation) explicitly defers multi-tenancy to Stage 4.
@@ -444,3 +444,46 @@ Low.
 
 ## Date
 2026-09-01
+
+---
+
+# ADR-016: Per-user tenancy for the pilot
+
+## Status
+Accepted — narrows ADR-002 for the pilot. ADR-001 (monolith) is untouched.
+
+## Context
+The system was built for one firm with shared visibility: any Reviewer or Admin saw every audit, and the control corpus was firm-wide reference data. A pilot with a handful of independent auditors — strangers to each other, each with their own client work and possibly their own rule variants — needs the opposite default: nothing shared unless someone deliberately shares it.
+
+## Decision
+1. **Controls have an owner.** `ControlDefinition.owner_id` (nullable FK → users). `owner_id IS NULL` *is* a shared template; there is no separate `is_template` column, because two columns that must always agree eventually won't. The shipped corpus becomes the template set with no data migration. Uniqueness is `(control_id, corpus_version, owner_id)` with `NULLS NOT DISTINCT`, so a clone does not collide with its template.
+2. **Visibility is templates plus your own rows**, filtered in the query. Another user's rows are invisible to every role, Admin included; addressing one directly returns 404, not 403.
+3. **Cloning, not sharing.** `POST /api/control-definitions/clone-template` copies templates into the caller's corpus.
+4. **Bring your own ruleset.** `POST /api/control-definitions/import` takes the corpus-file shape and applies the loader's validation, the authoring schema, and the applicability-condition checks. All-or-nothing.
+5. **Editing is superseding.** `POST /api/control-definitions/{id}/supersede` — owners on their own rows, Admins on templates. Rows are still never mutated in place.
+6. **Scoping uses the audit creator's corpus:** their own live rows if they have any, otherwise the templates at the newest version. Never a mix, never another user's rows.
+7. **No role bypass on audits.** `AuditAssignment` is the only path to an audit for every role. `Actor.sees_all_audits` is removed.
+8. **Admin powers** are accounts, the template corpus, and log metadata. An Admin reaches audit content only if assigned, and that access is still logged distinctly.
+9. **Client profile documents** can be referenced only by the user who uploaded them.
+10. **Pilot accounts are Reviewers.** Finalization, gap acknowledgement and re-review are Reviewer-only, so a solo Auditor could never finish an audit. Separation of duties is knowingly relaxed for the pilot: one person may approve and finalize their own audit.
+
+## Reasoning
+Deliberately lighter than a full multi-tenant model — no org/workspace entity, no invitations, no billing. An owner column plus removing one bypass gives real isolation between strangers. A `Firm`/`Workspace` entity can later be layered on additively.
+
+## Alternatives Considered
+- **Full org/tenant model with invitations and billing** — over-scoped for a few testers.
+- **Keep firm-wide sharing, add more firms** — does not solve the problem: pilot testers are not part of any firm together.
+- **Scope against templates merged with owned rows, owned winning per control_id** — more flexible, but a merge rule to get wrong; rejected for the pilot.
+- **Testers as Auditors with the operator as their Reviewer** — keeps separation of duties, but gives the operator access to every tester's evidence, contradicting item 8.
+
+## Consequences
+- A partial clone narrows scoping to exactly those controls. "Clone all" (or `seed_admin create --clone-starter-corpus`) is the normal path.
+- Template scoping still picks the lexicographically greatest template `corpus_version`, as before. Owned rows use live (non-superseded) rows instead, so an owner's new version string can be anything.
+- Imports still enforce PCI DSS structure (family 1–12, control_id prefix matching its family); a non-PCI framework cannot be imported yet.
+- Tests that asserted blanket Reviewer/Admin visibility were rewritten to assert denial rather than deleted.
+
+## Reversal Cost
+Low-to-moderate. Firm-level sharing layers on additively.
+
+## Date
+2026-09-15
