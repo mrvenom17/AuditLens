@@ -1,0 +1,119 @@
+AuditLens Proprietary License
+
+Copyright (c) 2026 Alay Sharma. All rights reserved.
+
+1. OWNERSHIP
+
+AuditLens, including its source code, object code, documentation, database
+schemas, control corpus, user interface and all related materials (the
+"Software"), is the proprietary and confidential property of Alay Sharma (the
+"Owner"). No title or ownership passes to anyone under this license.
+
+2. NO RIGHTS BY DEFAULT
+
+Except as expressly stated in Section 3, no right or license is granted to
+anyone, by implication, estoppel or otherwise. Having a copy of the Software,
+access to its repository, or an account on an instance of it does not by itself
+grant any right to use, copy, modify, distribute, sublicense, sell, host or
+create derivative works of the Software.
+
+3. PILOT EVALUATION PERMISSION
+
+The Owner may invite specific individuals or organisations to take part in a
+pilot ("Pilot Participants"), for example by issuing an invite code or granting
+repository access. Each Pilot Participant receives a personal, limited,
+non-exclusive, non-transferable, non-sublicensable and revocable permission,
+for the pilot period the Owner sets, to:
+
+  (a) use an instance of the Software hosted or provided by the Owner; and
+  (b) where the Owner has expressly granted access to the source code, read and
+      run that code,
+
+solely to evaluate the Software and give feedback to the Owner.
+
+This permission ends automatically when the pilot ends, when the Owner revokes
+it (for example by deactivating the account or removing repository access), or
+immediately if the Pilot Participant breaches this license.
+
+4. RESTRICTIONS
+
+Unless the Owner agrees otherwise in writing, no one may:
+
+  (a) copy, modify, translate or create derivative works of the Software;
+  (b) distribute, publish, sell, lease, lend, sublicense or otherwise make the
+      Software available to any third party;
+  (c) host, operate or provide the Software, or any part of it, as a service
+      for anyone;
+  (d) use the Software for commercial production work or to deliver paid
+      services to clients;
+  (e) reverse engineer, decompile or disassemble any part of the Software
+      provided only in object form, except where applicable law expressly
+      permits it despite this restriction;
+  (f) use the Software, or knowledge gained from access to it, to build or
+      assist a competing product;
+  (g) remove or alter any copyright, confidentiality or proprietary notice; or
+  (h) share invite codes, account credentials or access with anyone else.
+
+5. CONFIDENTIALITY
+
+The Software and any non-public information about it, including its design,
+rules, control corpus, documentation and roadmap, are confidential information
+of the Owner. Pilot Participants must keep them confidential, use them only for
+the purpose in Section 3, and protect them with at least reasonable care.
+
+6. FEEDBACK
+
+Pilot Participants grant the Owner a perpetual, irrevocable, worldwide,
+royalty-free license to use, for any purpose and without obligation, any
+feedback, suggestions, bug reports or ideas they provide about the Software.
+Feedback does not include a Pilot Participant's own data or client evidence.
+
+7. PILOT PARTICIPANT DATA
+
+The Owner claims no ownership of data or files a Pilot Participant uploads, and
+will use them only to operate the pilot. Pilot Participants are responsible for
+having the right to upload that material and are asked to use de-identified or
+redacted material during the pilot.
+
+8. THIRD-PARTY COMPONENTS
+
+The Software depends on third-party open-source components, which are licensed
+under their own terms. Nothing in this license limits the rights those licenses
+grant for those components.
+
+9. STANDARDS AND TRADEMARKS
+
+PCI DSS is a standard of the PCI Security Standards Council, LLC. The Software
+is not affiliated with or endorsed by the Council. Its control corpus contains
+summaries written for the Software, not the text of the standard.
+
+10. NO WARRANTY
+
+THE SOFTWARE IS PRE-RELEASE AND IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT
+WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTY OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY OR NON-INFRINGEMENT.
+THE SOFTWARE DOES NOT PROVIDE COMPLIANCE, LEGAL OR AUDIT ADVICE, AND ITS OUTPUT
+MUST NOT BE RELIED ON AS A SUBSTITUTE FOR PROFESSIONAL JUDGMENT. DATA ENTERED
+DURING A PILOT MAY BE LOST.
+
+11. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE OWNER WILL NOT BE LIABLE FOR ANY
+INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL OR PUNITIVE DAMAGES, OR FOR ANY LOSS
+OF DATA, PROFITS, REVENUE OR BUSINESS, ARISING OUT OF OR RELATED TO THE SOFTWARE
+OR THIS LICENSE, HOWEVER CAUSED. THE OWNER'S TOTAL LIABILITY UNDER THIS LICENSE
+WILL NOT EXCEED THE AMOUNT, IF ANY, PAID TO THE OWNER FOR ACCESS TO THE SOFTWARE.
+
+12. TERMINATION
+
+When this permission ends, stop using the Software and delete any copies of it
+in your possession. Sections 1, 2 and 4 to 13 survive termination.
+
+13. GENERAL
+
+The Owner may grant broader rights only in a signed written agreement, which
+prevails over this license where the two conflict. If any provision of this
+license is unenforceable, the rest remains in effect.
+
+For permission requests, contact the Owner through the repository's hosting
+account: https://github.com/mrvenom17

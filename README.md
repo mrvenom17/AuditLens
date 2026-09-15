@@ -8,6 +8,10 @@ rules over evidence with full provenance. No language model can produce, alter,
 or approve a result — that is enforced structurally, not by policy, and proven
 by tests that run on every build.
 
+> **Proprietary software.** Copyright © 2026 Alay Sharma. All rights reserved.
+> Pilot participants may use it only to evaluate it and give feedback — see
+> [`LICENSE`](LICENSE).
+
 ---
 
 ## Contents
@@ -19,9 +23,10 @@ by tests that run on every build.
 - [OCR providers](#ocr-providers)
 - [Everyday commands](#everyday-commands)
 - [Testing](#testing)
-- [Deployment](#deployment)
+- [Deployment](#deployment) — and the step-by-step [self-hosting guide](LOCAL_SELF_HOST.md)
 - [Troubleshooting](#troubleshooting)
 - [Documentation](#documentation)
+- [License](#license)
 
 ---
 
@@ -55,7 +60,7 @@ The full walkthrough lives in [`docs/`](docs/), starting with
 | | Version | Notes |
 |---|---|---|
 | Python | 3.12+ | |
-| Node | 20+ | Frontend only |
+| Node | 20.9+ | Frontend only; CI and the images use 22 |
 | PostgreSQL | 16 + `pgvector` | Supplied by the compose stack |
 | Docker | Any recent | For the database, or the whole stack |
 | Tesseract | 5.x | Only if you use local OCR — see [OCR providers](#ocr-providers) |
@@ -290,7 +295,7 @@ audit — deliberately, an admin cannot.
 
 ```bash
 cd backend
-.venv/bin/python -m pytest -q                  # 682 tests
+.venv/bin/python -m pytest -q                  # full suite, ~3–4 minutes
 .venv/bin/ruff check app tests migrations
 .venv/bin/ruff format --check app tests migrations
 .venv/bin/mypy app
@@ -320,18 +325,25 @@ the five AI-safety scenarios and all eleven rows of the Level 0 acceptance table
 
 ## Deployment
 
-See [`deploy/README.md`](deploy/README.md) for the full production runbook. In
-short:
+Two guides:
+
+- [`LOCAL_SELF_HOST.md`](LOCAL_SELF_HOST.md) — step by step: the whole stack on
+  your own machine, or on a server of your own exposed to pilot testers through a
+  Cloudflare Tunnel.
+- [`deploy/README.md`](deploy/README.md) — the operational runbook behind it.
+
+In short, from `deploy/`:
 
 ```bash
-cd deploy
-cp .env.example .env      # fill in real secrets
-docker compose up -d
+cp ../backend/.env.example ../backend/.env   # every compose command needs this file
+cp .env.example .env                         # production secrets: fill in every CHANGE_ME
+# .env sets COMPOSE_FILE, so plain `docker compose` includes the production overlay
+docker compose build && docker compose run --rm migrate && docker compose up -d
 ```
 
-Services: `db`, `migrate`, `api`, `worker`, `web`. In production, add the
-`tunnel` and `backup` profiles from `docker-compose.prod.yml`; nothing binds a
-public port directly.
+Services: `db`, `migrate`, `api`, `worker`, `web`, plus `tunnel` and `backup`
+from the production overlay. Nothing binds a public port; the tunnel is the only
+way in.
 
 Before going live, confirm:
 
@@ -356,8 +368,9 @@ Stated plainly because a compliance tool should not be vague about its own gaps:
 - **Malware scanning is recorded, not enforced.** `malware_scan_status` defaults
   to `not_scanned` (ADR-012); upload validation covers size, MIME, magic bytes
   and content/extension agreement.
-- **Single tenant, single framework, no connectors.** All deferred by design —
-  see `docs/00_PRODUCT.md`.
+- **Per-user isolation, not multi-firm tenancy** (ADR-016). **One framework, no
+  connectors** — deferred by design, see `docs/00_PRODUCT.md`.
+- **Invite-gated signup has no email verification** (ADR-017).
 
 ---
 
@@ -403,6 +416,17 @@ error names the offending variable.
 | [`docs/05_SECURITY.md`](docs/05_SECURITY.md) | Controls and the AI-safety test bar |
 | [`docs/08_TESTING.md`](docs/08_TESTING.md) | Test strategy |
 | [`docs/09_DEPLOYMENT.md`](docs/09_DEPLOYMENT.md) | Environment variables, runbook |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 15 ADRs, with the reasoning and reversal cost |
+| [`docs/11_PILOT.md`](docs/11_PILOT.md) | Onboarding pilot testers, and what to disclose to them |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | 17 ADRs, with the reasoning and reversal cost |
+| [`LOCAL_SELF_HOST.md`](LOCAL_SELF_HOST.md) | Self-hosting, step by step |
 
 API docs are served at `/docs` in development, and disabled in production.
+
+---
+
+## License
+
+Proprietary — all rights reserved. See [`LICENSE`](LICENSE). Pilot participants
+receive a limited, revocable permission to use AuditLens only to evaluate it and
+give feedback. Any other use, copying, modification, hosting or distribution
+needs the owner's written permission.

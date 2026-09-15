@@ -11,7 +11,7 @@ For a first pilot with a few independent auditors. Isolation between them is ADR
    ```
    The code is printed once and cannot be looked up again. Signup always creates a **Reviewer**, because finalization, gap acknowledgement and re-review are Reviewer-only and a solo Auditor could never finish an audit. A tester therefore approves and finalizes their own work — separation of duties is knowingly off for the pilot (ADR-016 item 10).
    To create an account directly instead: `seed_admin create --email <tester> --name "<Name>" --role reviewer --clone-starter-corpus`.
-2. Send the invite code and the `/signup` link together with the disclosure below, so they read it **before** uploading anything.
+2. Send the invite code and the `/signup` link together with the disclosure below, so they read it **before** uploading anything. Include a copy of the pilot terms in [`LICENSE`](../LICENSE) (sections 3–7 in particular) — the repository is private, so testers cannot read it there.
 3. Walkthrough: sign up → "Get started": use the starter set or import their own ruleset → create an audit → scope → upload evidence → review findings → finalize. Changing a single control's rules is still API-only (`POST /api/control-definitions/{id}/supersede`).
 4. Testers cannot see each other's audits, controls or client documents, whatever their role. An Admin can see neither either — only accounts and log metadata.
 
