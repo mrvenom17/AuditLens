@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, func, or_, select, update
 from sqlalchemy.orm import Session as DBSession
 
 from app.models.enums import Role
-from app.models.user import LoginAttempt, Session, User
+from app.models.user import InviteCode, LoginAttempt, Session, User
 
 
 class UserRepository:
@@ -154,3 +155,54 @@ class LoginAttemptRepository:
                 LoginAttempt.created_at >= since,
             )
         )
+
+
+class InviteCodeRepository:
+    def __init__(self, db: DBSession) -> None:
+        self._db = db
+
+    def create(
+        self,
+        *,
+        code_hash: str,
+        max_uses: int,
+        expires_at: datetime | None,
+        note: str | None,
+        created_by: uuid.UUID | None,
+    ) -> InviteCode:
+        invite = InviteCode(
+            code_hash=code_hash,
+            max_uses=max_uses,
+            uses_remaining=max_uses,
+            expires_at=expires_at,
+            note=note,
+            created_by=created_by,
+        )
+        self._db.add(invite)
+        self._db.flush()
+        return invite
+
+    def list_all(self) -> list[InviteCode]:
+        return list(self._db.scalars(select(InviteCode).order_by(InviteCode.created_at.desc())))
+
+    def find_usable(self, code_hash: str) -> InviteCode | None:
+        """Unexpired and not exhausted — every condition in the query."""
+        return self._db.scalar(
+            select(InviteCode).where(
+                InviteCode.code_hash == code_hash,
+                InviteCode.uses_remaining > 0,
+                or_(InviteCode.expires_at.is_(None), InviteCode.expires_at > datetime.now(UTC)),
+            )
+        )
+
+    def consume(self, invite_id: uuid.UUID) -> bool:
+        """Spend one use atomically. False if a concurrent signup took the last."""
+        result = cast(
+            CursorResult[Any],
+            self._db.execute(
+                update(InviteCode)
+                .where(InviteCode.id == invite_id, InviteCode.uses_remaining > 0)
+                .values(uses_remaining=InviteCode.uses_remaining - 1)
+            ),
+        )
+        return result.rowcount == 1

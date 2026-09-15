@@ -14,7 +14,7 @@ Same threat table as the prior revision (cross-audit data access, credential stu
 | Cross-audit data access, credential stuffing, malicious upload, secret leakage, session hijacking | (see prior revision) | (see prior revision) | (see prior revision — unchanged) | (see prior revision) |
 
 ## 10.2 Authentication
-Unchanged from the prior revision.
+Unchanged from the prior revision, plus (ADR-017, pilot): invite-gated self-registration. Invite codes are 128-bit random values stored only as SHA-256 hashes; signup never accepts a role and always creates a Reviewer; no email verification.
 
 ## 10.3 Authorization
 Unchanged core model from the prior revision (role + audit-assignment ownership), **plus one new, architecturally-enforced rule specific to this design:** `ControlEvaluation.result` has no authorization model at all in the conventional sense — it isn't merely permission-gated, there is no API write path to it under any role, including Admin. The only way this field is ever set is by the internal rule-engine service completing an evaluation. This is stronger than RBAC and is the correct control for a field whose entire value depends on never being human- or AI-writable after the fact.
@@ -36,7 +36,7 @@ Unchanged from the prior revision.
 Unchanged core rules from the prior revision. Addition: log the `engine_version` and confirm-no-LLM-involvement flag on every `ControlEvaluation` (02_ARCHITECTURE.md §7.8) — this is a security-relevant log, not just an operational one, since it's the evidence that the deterministic-only guarantee is actually holding in production, not just in the design doc.
 
 ## 10.8 Rate Limiting and Abuse Prevention
-Unchanged from the prior revision.
+Unchanged from the prior revision, plus (ADR-017): `/api/auth/signup` is a public endpoint, limited to 10 failed attempts per client IP per 15 minutes. The client IP is taken from `CF-Connecting-IP`, since behind the tunnel every request shares one socket peer.
 
 ## 10.9 Security Headers and Transport
 Unchanged from the prior revision.

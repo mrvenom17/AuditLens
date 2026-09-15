@@ -1,9 +1,10 @@
 """Create or reset an account from the command line (TASK-009).
 
-There is no self-registration anywhere in this system (01_REQUIREMENTS.md
-§ User Authentication, Business Rules), so the first Admin has to come from
-somewhere outside the API. This script is that somewhere, and TASK-009 requires
-it to stay a manual operation — it is deliberately not exposed as an endpoint.
+Accounts come from an Admin, from this script, or — for the pilot — from
+invite-gated signup (ADR-017), whose invite codes this script can also issue.
+The first Admin still has to come from somewhere outside the API. This script is
+that somewhere, and TASK-009 requires it to stay a manual operation — it is
+deliberately not exposed as an endpoint.
 
 It also carries the password reset path. 05_SECURITY.md §10.2 rules out
 self-service recovery for the POC and says an Admin resets manually via a
@@ -17,6 +18,8 @@ Usage:
         --clone-starter-corpus
     python -m app.scripts.seed_admin reset-password --email a@firm.com
     python -m app.scripts.seed_admin list
+    python -m app.scripts.seed_admin invite-code create --max-uses 5 --expires-days 30 \\
+        --note "LinkedIn Sept post"
 """
 
 from __future__ import annotations
@@ -26,11 +29,14 @@ import getpass
 import secrets
 import string
 import sys
+from datetime import UTC, datetime, timedelta
 
 from app.auth.password import hash_password
 from app.db.session import session_scope
 from app.models.enums import Role
 from app.repositories.user import SessionRepository, UserRepository
+from app.schemas.invite import InviteCodeCreate
+from app.services.admin import AdminService
 from app.services.control_corpus import ControlCorpusService
 
 MIN_PASSWORD_LENGTH = 12
@@ -94,6 +100,18 @@ def reset_password(email: str) -> None:
         print(f"Password reset for {user.email}. Revoked {revoked} active session(s).")
 
 
+def create_invite_code(max_uses: int, expires_days: int | None, note: str | None) -> None:
+    expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
+    with session_scope() as db:
+        invite, code = AdminService(db).create_invite_code(
+            InviteCodeCreate(max_uses=max_uses, expires_at=expires_at, note=note),
+            created_by=None,
+        )
+        # Shown once. Only its hash is stored, so it cannot be looked up later.
+        print(f"Invite code: {code}")
+        print(f"  uses {invite.max_uses}, expires {expires_at or 'never'}, note {note or '-'}")
+
+
 def list_users() -> None:
     with session_scope() as db:
         for user in UserRepository(db).list_users():
@@ -122,6 +140,13 @@ def main() -> None:
 
     sub.add_parser("list", help="list accounts")
 
+    invite = sub.add_parser("invite-code", help="signup invite codes (ADR-017)")
+    invite_sub = invite.add_subparsers(dest="invite_command", required=True)
+    invite_create = invite_sub.add_parser("create", help="issue an invite code")
+    invite_create.add_argument("--max-uses", type=int, default=1)
+    invite_create.add_argument("--expires-days", type=int)
+    invite_create.add_argument("--note", help="which channel it went out through")
+
     args = parser.parse_args()
     if args.command == "create":
         create_user(
@@ -129,6 +154,8 @@ def main() -> None:
         )
     elif args.command == "reset-password":
         reset_password(args.email)
+    elif args.command == "invite-code":
+        create_invite_code(args.max_uses, args.expires_days, args.note)
     else:
         list_users()
 

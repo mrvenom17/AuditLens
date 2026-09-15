@@ -1,9 +1,11 @@
 import Link from "next/link";
 
 import { NewAuditForm } from "@/components/NewAuditForm";
+import { OnboardingPanel } from "@/components/OnboardingPanel";
 import { serverFetch } from "@/lib/server-api";
 import {
   AUDIT_STATUS_LABELS,
+  type ControlDefinitionResponse,
   type CurrentUser,
   type AuditSummary,
   type Page,
@@ -14,9 +16,12 @@ import "./audits.css";
 export const metadata = { title: "Audits · AuditLens" };
 
 export default async function AuditsPage() {
-  const [page, user] = await Promise.all([
+  const [page, user, controls] = await Promise.all([
     serverFetch<Page<AuditSummary>>("/api/audits"),
     serverFetch<CurrentUser>("/api/auth/me"),
+    // ponytail: the whole visible corpus just to count owned rows. Add an
+    // owned-only filter to the endpoint if this page ever feels slow.
+    serverFetch<ControlDefinitionResponse[]>("/api/control-definitions"),
   ]);
 
   // 04_API_CONTRACT.md restricts creation to auditor and reviewer. Hiding the
@@ -24,19 +29,25 @@ export default async function AuditsPage() {
   // and that refusal is the actual boundary (02_ARCHITECTURE.md §7.4).
   const canCreate = user.role === "auditor" || user.role === "reviewer";
 
+  // ADR-017: first run. Gated on having no audits as well as no controls, so
+  // someone who already has audits is never locked out of them.
+  const needsOnboarding =
+    canCreate && page.total === 0 && !controls.some((c) => !c.is_template);
+
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Audits</h1>
-          <p className="page-sub">
-            {user.role === "auditor"
-              ? "Audits you are assigned to"
-              : "All audits at the firm"}
-          </p>
+          {/* ADR-016: assignment is the only path to an audit, for every role. */}
+          <p className="page-sub">Audits you are assigned to</p>
         </div>
-        {canCreate && <NewAuditForm />}
+        {canCreate && !needsOnboarding && <NewAuditForm />}
       </div>
+
+      {needsOnboarding ? (
+        <OnboardingPanel />
+      ) : (
 
       <div className="panel">
         {page.items.length === 0 ? (
@@ -93,6 +104,7 @@ export default async function AuditsPage() {
           </table>
         )}
       </div>
+      )}
     </>
   );
 }

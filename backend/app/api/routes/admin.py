@@ -56,8 +56,9 @@ def create_user(
     service: Service,
     db: Annotated[DBSession, Depends(get_db)],
 ) -> UserSummary:
-    """The only API path by which an account, and therefore a role, comes into
-    existence. There is no self-registration anywhere (01_REQUIREMENTS.md)."""
+    """The only API path by which an account with a *chosen* role comes into
+    existence. Invite-gated signup (ADR-017) also creates accounts, but always
+    as Reviewer."""
     user = service.create_user(payload, actor)
     db.commit()
     # The response carries no credential material — not the password that was

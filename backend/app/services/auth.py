@@ -25,14 +25,31 @@ from app.auth.password import (
     waste_time_like_a_verification,
 )
 from app.config.settings import settings
-from app.errors import InvalidCredentialsError, TooManyAttemptsError
+from app.errors import (
+    CODE_EMAIL_ALREADY_EXISTS,
+    CODE_INVITE_CODE_INVALID,
+    ConflictError,
+    InvalidCredentialsError,
+    TooManyAttemptsError,
+    ValidationError,
+)
 from app.logging_setup import log_auth_attempt
+from app.models.enums import Role
 from app.models.user import Session, User
-from app.repositories.user import LoginAttemptRepository, SessionRepository, UserRepository
+from app.repositories.user import (
+    InviteCodeRepository,
+    LoginAttemptRepository,
+    SessionRepository,
+    UserRepository,
+)
 
 logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "auditlens_session"
+
+# ponytail: in-process per-IP failure log. Resets on restart and is not shared
+# between workers; move it to a table if the API ever runs more than one process.
+_failed_signups: dict[str, list[datetime]] = {}
 
 
 def _email_fingerprint(email: str) -> str:
@@ -51,6 +68,7 @@ class AuthService:
         self._users = UserRepository(db)
         self._sessions = SessionRepository(db)
         self._attempts = LoginAttemptRepository(db)
+        self._invites = InviteCodeRepository(db)
 
     # --- Login ---------------------------------------------------------------
 
@@ -96,7 +114,57 @@ class AuthService:
 
         self._attempts.record(email=normalised, succeeded=True)
         log_auth_attempt(email_hash=_email_fingerprint(normalised), success=True, reason="ok")
+        return user, self._open_session(user)
 
+    # --- Signup (ADR-017) ----------------------------------------------------
+
+    def signup(
+        self, *, email: str, name: str, password: str, invite_code: str, client_ip: str
+    ) -> tuple[User, str]:
+        """Create a Reviewer from an invite code and open a session.
+
+        The role is not a parameter. Ordering is deliberate:
+          1. The per-IP limit is checked first, so a blocked caller learns
+             nothing more about any code.
+          2. The code is checked before the email, so asking whether an address
+             already has an account requires a working code.
+          3. The code is spent last, atomically: a failure anywhere earlier
+             leaves it unused.
+        """
+        now = datetime.now(UTC)
+        window = timedelta(minutes=settings.SIGNUP_WINDOW_MINUTES)
+        recent = [t for t in _failed_signups.get(client_ip, []) if t > now - window]
+        _failed_signups[client_ip] = recent
+        if len(recent) >= settings.SIGNUP_MAX_FAILED_ATTEMPTS:
+            raise TooManyAttemptsError(max(1, int((recent[0] + window - now).total_seconds())))
+
+        normalised = email.strip().lower()
+        invite = self._invites.find_usable(hash_session_token(invite_code.strip()))
+        if invite is None:
+            recent.append(now)
+            self._reject_invite(normalised, "signup_invalid_invite")
+
+        if self._users.get_by_email(normalised) is not None:
+            raise ConflictError(
+                "An account already exists for that email address.",
+                code=CODE_EMAIL_ALREADY_EXISTS,
+            )
+
+        user = self._users.create(
+            email=normalised, password_hash=hash_password(password), name=name, role=Role.reviewer
+        )
+        if not self._invites.consume(invite.id):
+            self._reject_invite(normalised, "signup_invite_exhausted_concurrently")
+
+        log_auth_attempt(email_hash=_email_fingerprint(normalised), success=True, reason="signup")
+        logger.info("auth.signup user=%s invite=%s", user.id, invite.id)
+        return user, self._open_session(user)
+
+    def _reject_invite(self, email: str, reason: str) -> NoReturn:
+        log_auth_attempt(email_hash=_email_fingerprint(email), success=False, reason=reason)
+        raise ValidationError("That invite code is not valid.", code=CODE_INVITE_CODE_INVALID)
+
+    def _open_session(self, user: User) -> str:
         token = secrets.token_urlsafe(32)
         self._sessions.create(
             user_id=user.id,
@@ -104,7 +172,7 @@ class AuthService:
             absolute_expires_at=datetime.now(UTC)
             + timedelta(hours=settings.SESSION_ABSOLUTE_TIMEOUT_HOURS),
         )
-        return user, token
+        return token
 
     def _fail(self, email: str, reason: str) -> NoReturn:
         """Record the failure and raise the one generic credential error."""

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.orm import Session as DBSession
 
 from app.api.deps import Actor, CurrentActor, current_session, get_auth_service
@@ -17,6 +17,7 @@ from app.db.session import get_db
 from app.models.user import Session
 from app.schemas.auth import CurrentUserResponse, LoginRequest, LoginResponse
 from app.schemas.common import ErrorResponse
+from app.schemas.invite import SignupRequest
 from app.services.auth import SESSION_COOKIE_NAME, AuthService
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -59,6 +60,51 @@ def login(
     user, token = auth.login(payload.email, payload.password)
     # The service flushes; the commit is the route's, so a failure anywhere in
     # the request leaves no half-created session behind.
+    db.commit()
+    _set_session_cookie(response, token)
+    return LoginResponse(user_id=user.id, role=user.role, name=user.name)
+
+
+def _client_ip(request: Request) -> str:
+    """The caller's address, for the signup rate limit.
+
+    In production every request reaches the API through the Cloudflare Tunnel,
+    so the socket peer is the same tunnel container for everyone and a limit
+    keyed on it would be global. Cloudflare's edge sets CF-Connecting-IP and
+    overwrites any value a client sends, and the API publishes no port, so the
+    header can only arrive via the tunnel. Locally it is absent and the peer
+    address is used.
+    """
+    forwarded = request.headers.get("cf-connecting-ip")
+    return forwarded or (request.client.host if request.client else "unknown")
+
+
+@router.post(
+    "/signup",
+    response_model=LoginResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"model": ErrorResponse, "description": "INVITE_CODE_INVALID | VALIDATION_ERROR"},
+        409: {"model": ErrorResponse, "description": "EMAIL_ALREADY_EXISTS"},
+        429: {"model": ErrorResponse, "description": "TOO_MANY_ATTEMPTS"},
+    },
+)
+def signup(
+    payload: SignupRequest,
+    request: Request,
+    response: Response,
+    db: Annotated[DBSession, Depends(get_db)],
+    auth: Annotated[AuthService, Depends(get_auth_service)],
+) -> LoginResponse:
+    """Invite-gated self-registration (ADR-017). Always a Reviewer; signs the
+    new user in, so the next page is their onboarding step."""
+    user, token = auth.signup(
+        email=payload.email,
+        name=payload.name,
+        password=payload.password,
+        invite_code=payload.invite_code,
+        client_ip=_client_ip(request),
+    )
     db.commit()
     _set_session_cookie(response, token)
     return LoginResponse(user_id=user.id, role=user.role, name=user.name)

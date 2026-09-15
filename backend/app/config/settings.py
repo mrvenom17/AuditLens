@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     SESSION_ABSOLUTE_TIMEOUT_HOURS: int = 24
     LOGIN_MAX_ATTEMPTS: int = 5
     LOGIN_LOCKOUT_WINDOW_MINUTES: int = 15
+    # ADR-017: failed signups per client IP before further attempts are refused
+    SIGNUP_MAX_FAILED_ATTEMPTS: int = 10
+    SIGNUP_WINDOW_MINUTES: int = 15
 
     # 02_ARCHITECTURE.md §7.6
     LLM_INTERACTIVE_TIMEOUT_SECONDS: float = 8.0

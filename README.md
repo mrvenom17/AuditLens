@@ -136,9 +136,9 @@ cd backend && .venv/bin/python -m app.pipelines.worker
 cd frontend && npm install && npm run dev
 ```
 
-Open http://localhost:3000 and sign in with the account you just created. There
-is no self-registration anywhere in the system — accounts come from the CLI or
-from an Admin.
+Open http://localhost:3000 and sign in with the account you just created.
+Accounts come from the CLI, from an Admin, or — for the pilot — from
+invite-gated signup at `/signup`, which always creates a Reviewer (ADR-017).
 
 ---
 
@@ -270,8 +270,9 @@ and cannot reach a compliance result.
 .venv/bin/python -m app.corpus.loader          # Load / refresh the corpus
 .venv/bin/python -m app.corpus.loader --embed  # ...and compute embeddings
 
-# Users — there is no self-registration
+# Users (self-registration only with an invite code — ADR-017)
 .venv/bin/python -m app.scripts.seed_admin create --email a@firm.com --name "Ada" --role admin
+.venv/bin/python -m app.scripts.seed_admin invite-code create --max-uses 5 --note "pilot round 1"
 .venv/bin/python -m app.scripts.seed_admin reset-password --email a@firm.com
 .venv/bin/python -m app.scripts.seed_admin list
 

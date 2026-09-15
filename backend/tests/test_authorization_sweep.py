@@ -55,6 +55,7 @@ PUBLIC_OPERATIONS: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/health"),  # liveness probe — no data, no session
         ("GET", "/health/ready"),  # readiness probe — booleans only
         ("POST", "/api/auth/login"),  # establishes the session
+        ("POST", "/api/auth/signup"),  # ADR-017: the invite code is the credential
         # logout is deliberately NOT here: it revokes a session server-side, so
         # it requires one to revoke.
     }
@@ -124,6 +125,9 @@ NON_SCOPED_OPERATIONS: dict[tuple[str, str], str] = {
     ("GET", "/health"): "liveness probe",
     ("GET", "/health/ready"): "readiness probe",
     ("POST", "/api/auth/login"): "establishes the session",
+    ("POST", "/api/auth/signup"): "creates an account from an invite code (ADR-017)",
+    ("GET", "/api/invite-codes"): "admin role gate",
+    ("POST", "/api/invite-codes"): "admin role gate",
     ("POST", "/api/auth/logout"): "acts on the caller's own session",
     ("GET", "/api/auth/me"): "returns the caller's own identity",
     ("GET", "/api/audits"): "list — scoped by filtering, covered separately",
@@ -154,6 +158,9 @@ ADMIN_ONLY: tuple[tuple[str, str], ...] = (
     ("GET", "/api/admin/users"),
     ("POST", "/api/admin/users"),
     ("PATCH", "/api/admin/users/{user_id}"),
+    # Issuing invite codes decides who may create an account at all (ADR-017).
+    ("GET", "/api/invite-codes"),
+    ("POST", "/api/invite-codes"),
     # Authoring a control definition is the one write that decides what the rule
     # engine treats as ground truth (01_REQUIREMENTS.md), so its role gate is
     # swept alongside the other admin routes.
@@ -251,9 +258,10 @@ class TestRouteTableIsFullyAccountedFor:
 
     def test_public_operations_are_a_deliberate_short_list(self) -> None:
         """05_SECURITY.md §10.8: "the app has no public/anonymous endpoints"
-        beyond login and health. Growth here should be a conscious act."""
+        beyond login and health — and, since ADR-017, invite-gated signup.
+        Growth here should be a conscious act."""
         assert set(all_operations()) >= PUBLIC_OPERATIONS
-        assert len(PUBLIC_OPERATIONS) == 3
+        assert len(PUBLIC_OPERATIONS) == 4
 
 
 class TestUnauthenticatedAccess:

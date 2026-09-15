@@ -12,6 +12,24 @@ Standard error shape unchanged:
 # POST /api/auth/login
 Unchanged from the prior revision.
 
+# POST /api/auth/signup (ADR-017)
+
+## Authentication
+None — the invite code is the credential.
+
+## Request Body
+`{ "email": "string", "name": "string", "password": "string (12+)", "invite_code": "string" }`. There is no `role` field; one sent anyway is ignored. The account is always `reviewer`.
+
+## Success Responses
+`201 Created` — same body as login (`user_id`, `role`, `name`), and the session cookie is set.
+
+## Error Responses
+`400 INVITE_CODE_INVALID` (unknown, expired or exhausted — deliberately not distinguished); `400 VALIDATION_ERROR`; `409 EMAIL_ALREADY_EXISTS` (only reachable with a valid code; the code is not spent); `429 TOO_MANY_ATTEMPTS` with `Retry-After` after 10 failed signups from one client IP in 15 minutes.
+
+# POST /api/invite-codes, GET /api/invite-codes (ADR-017, Admin only)
+
+`POST` body: `{ "max_uses": 1, "expires_at": "ISO-8601" | null, "note": "string" | null }`. `201` returns the invite including `code` — **the only time the code is returned**, since only its hash is stored. `GET` returns every invite's `id`, `max_uses`, `uses_remaining`, `expires_at`, `note`, `created_by`, `created_at` — never the code. Non-Admins get `403`.
+
 # POST /api/audits
 Same as prior revision's `POST /api/engagements`, renamed, `test_company` field added to the request body.
 
