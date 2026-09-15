@@ -4,21 +4,22 @@ For a first pilot with a few independent auditors. Isolation between them is ADR
 
 ## Onboarding a tester
 
-1. Create the account as a **Reviewer** with their own copy of the starter corpus:
+1. Issue an invite code, one per channel so you can compare them (ADR-017):
    ```
-   python -m app.scripts.seed_admin create --email <tester> --name "<Name>" \
-       --role reviewer --clone-starter-corpus
+   python -m app.scripts.seed_admin invite-code create --max-uses 5 --expires-days 30 \
+       --note "LinkedIn Sept post"
    ```
-   Reviewer because finalization, gap acknowledgement and re-review are Reviewer-only; a solo Auditor could never finish an audit. This means a tester approves and finalizes their own work — separation of duties is knowingly off for the pilot (ADR-016 item 10).
-2. Send the disclosure below **before** they upload anything.
-3. Walkthrough: log in → (optionally) import their own ruleset via `POST /api/control-definitions/import`, or supersede a cloned control to change its rules → create an audit → scope → upload evidence → review findings → finalize.
+   The code is printed once and cannot be looked up again. Signup always creates a **Reviewer**, because finalization, gap acknowledgement and re-review are Reviewer-only and a solo Auditor could never finish an audit. A tester therefore approves and finalizes their own work — separation of duties is knowingly off for the pilot (ADR-016 item 10).
+   To create an account directly instead: `seed_admin create --email <tester> --name "<Name>" --role reviewer --clone-starter-corpus`.
+2. Send the invite code and the `/signup` link together with the disclosure below, so they read it **before** uploading anything. Include a copy of the pilot terms in [`LICENSE`](../LICENSE) (sections 3–7 in particular) — the repository is private, so testers cannot read it there.
+3. Walkthrough: sign up → "Get started": use the starter set or import their own ruleset → create an audit → scope → upload evidence → review findings → finalize. Changing a single control's rules is still API-only (`POST /api/control-definitions/{id}/supersede`).
 4. Testers cannot see each other's audits, controls or client documents, whatever their role. An Admin can see neither either — only accounts and log metadata.
 
 What to watch:
 - How often `INSUFFICIENT_EVIDENCE` / `CONFLICT` appears on real, messy evidence. Too rare may mean extraction is guessing; too common may mean the fact/rule definitions need work.
 - Whether testers open the citation before approving a PASS, or click through. That tells you whether the trust model works in practice.
 
-Known pilot limits: no UI yet for clone/import/supersede (API only); an import must still be PCI DSS–shaped (family 1–12, control_id prefix matching family).
+Known pilot limits: superseding a control and managing invite codes are API/CLI only; an import must still be PCI DSS–shaped (family 1–12, control_id prefix matching family); no email verification.
 
 ## Disclosure — send to testers
 

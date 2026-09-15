@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -110,7 +111,7 @@ export default function LoginPage() {
         </form>
 
         <p className="login-foot tiny muted">
-          Accounts are created by an administrator. There is no self-registration.
+          Have an invite code? <Link href="/signup">Create an account</Link>
         </p>
       </div>
     </main>

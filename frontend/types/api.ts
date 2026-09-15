@@ -98,6 +98,15 @@ export interface LoginResult {
   name: string;
 }
 
+/** Mirrors SignupRequest (ADR-017). No role field: the server always makes a
+ *  Reviewer, and there is nothing a client could send to change that. */
+export interface SignupRequest {
+  email: string;
+  name: string;
+  password: string;
+  invite_code: string;
+}
+
 /** Mirrors CurrentUserResponse. */
 export interface CurrentUser {
   user_id: string;
@@ -577,6 +586,9 @@ export interface ControlDefinitionResponse {
   freshness_window_days: number | null;
   corpus_version: string;
   superseded_by: string | null;
+  /** ADR-016: null for a shared template, otherwise the owning user. */
+  owner_id: string | null;
+  is_template: boolean;
   created_at: string;
 }
 

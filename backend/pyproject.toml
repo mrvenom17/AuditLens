@@ -2,6 +2,9 @@
 name = "auditlens-backend"
 version = "0.1.0"
 description = "AuditLens — PCI DSS v4.0.1 audit assistant backend"
+license = { text = "Proprietary. All rights reserved. See LICENSE at the repository root." }
+# Package indexes refuse uploads carrying this classifier.
+classifiers = ["Private :: Do Not Upload"]
 requires-python = ">=3.12"
 
 dependencies = [

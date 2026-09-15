@@ -1,8 +1,8 @@
-"""Admin account management (ADR-012).
+"""Admin account management (ADR-012, ADR-017).
 
-00_PRODUCT.md §5.3 grants the Admin role "create/deactivate user accounts", and
-01_REQUIREMENTS.md states accounts are "provisioned by an Admin only — no public
-self-registration". This service is that capability.
+00_PRODUCT.md §5.3 grants the Admin role "create/deactivate user accounts". For
+the pilot, ADR-017 adds invite-gated self-registration; issuing those invite
+codes is also an Admin capability and lives here.
 
 Two invariants beyond the obvious role gate:
 
@@ -16,17 +16,19 @@ Two invariants beyond the obvious role gate:
 from __future__ import annotations
 
 import logging
+import secrets
 import uuid
 from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session as DBSession
 
-from app.auth.password import hash_password
+from app.auth.password import hash_password, hash_session_token
 from app.errors import CODE_EMAIL_ALREADY_EXISTS, ConflictError, NotFoundError, ValidationError
 from app.models.enums import Role
-from app.models.user import User
-from app.repositories.user import SessionRepository, UserRepository
+from app.models.user import InviteCode, User
+from app.repositories.user import InviteCodeRepository, SessionRepository, UserRepository
 from app.schemas.admin import AdminUserCreate, AdminUserUpdate
+from app.schemas.invite import InviteCodeCreate
 
 if TYPE_CHECKING:
     from app.api.deps import Actor
@@ -41,9 +43,35 @@ class AdminService:
         self._db = db
         self._users = UserRepository(db)
         self._sessions = SessionRepository(db)
+        self._invites = InviteCodeRepository(db)
 
     def list_users(self) -> list[User]:
         return self._users.list_users()
+
+    def create_invite_code(
+        self, payload: InviteCodeCreate, created_by: uuid.UUID | None
+    ) -> tuple[InviteCode, str]:
+        """Returns the row and the plaintext code — this return value is the
+        only place the plaintext ever exists. 128 bits of randomness, so the
+        code is unguessable on its own; the signup rate limit is a backstop."""
+        code = secrets.token_urlsafe(16)
+        invite = self._invites.create(
+            code_hash=hash_session_token(code),
+            max_uses=payload.max_uses,
+            expires_at=payload.expires_at,
+            note=payload.note,
+            created_by=created_by,
+        )
+        _audit.warning(
+            "admin.invite_code_created actor=%s invite=%s max_uses=%d",
+            created_by,
+            invite.id,
+            invite.max_uses,
+        )
+        return invite, code
+
+    def list_invite_codes(self) -> list[InviteCode]:
+        return self._invites.list_all()
 
     def create_user(self, payload: AdminUserCreate, actor: Actor) -> User:
         if self._users.get_by_email(payload.email) is not None:

@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | `DATABASE_URL` | Postgres connection string | All | Yes | `postgresql://user:pass@host:5432/db` |
 | `SESSION_SECRET` | Session-signing key | All | Yes | 32+ byte random string |
-| `LLM_API_KEY` | LLM provider credential | All | Yes | provider-specific token format |
+| `LLM_API_KEY` | LLM provider credential — optional; blank runs the deterministic core with template fallbacks | None | Yes | provider-specific token format |
 | `EMBEDDING_MODEL_PATH` | Path/identifier for the self-hosted embedding model | All | No | e.g. `/models/bge-small` |
 | `FILE_STORAGE_PATH` | Root path for evidence file storage | All | No | `/data/evidence` |
 | `MAX_UPLOAD_SIZE_MB` | Upload size limit | All | No | `25` |

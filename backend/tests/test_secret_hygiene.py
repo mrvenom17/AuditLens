@@ -480,7 +480,9 @@ class TestNoSecretsInVersionControl:
         message = str(exc.value)
         assert "SESSION_SECRET" in message
         assert "DATABASE_URL" in message
-        assert "LLM_API_KEY" in message
+        # Running without a model is a supported mode, so a blank key is not a
+        # misconfiguration and must not block startup.
+        assert "LLM_API_KEY" not in message
         # The failure names the variables, never their values.
         assert DEV_SESSION_SECRET not in message
         assert "auditlens:auditlens" not in message
@@ -500,3 +502,5 @@ class TestNoSecretsInVersionControl:
         )
 
         production.validate_for_environment()  # must not raise
+        production.LLM_API_KEY = type(production.LLM_API_KEY)("")
+        production.validate_for_environment()  # nor without an LLM key

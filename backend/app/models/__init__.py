@@ -10,7 +10,7 @@ from app.models.evaluation import ControlEvaluation, EvidenceFact
 from app.models.evidence import EvidenceChunk, EvidenceDocument
 from app.models.finding import Finding, FindingHistory, Report
 from app.models.scoping import EvidenceRequest, ScopedControl
-from app.models.user import LoginAttempt, Session, User
+from app.models.user import InviteCode, LoginAttempt, Session, User
 
 __all__ = [
     "Audit",
@@ -24,6 +24,7 @@ __all__ = [
     "EvidenceRequest",
     "Finding",
     "FindingHistory",
+    "InviteCode",
     "LoginAttempt",
     "Report",
     "ScopedControl",

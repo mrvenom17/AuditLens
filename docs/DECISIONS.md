@@ -487,3 +487,38 @@ Low-to-moderate. Firm-level sharing layers on additively.
 
 ## Date
 2026-09-15
+
+---
+
+# ADR-017: Invite-gated self-registration and dashboard onboarding
+
+## Status
+Accepted — for the pilot, reverses "no self-registration" (01_REQUIREMENTS.md, README). Builds on ADR-016.
+
+## Context
+Admin-provisioned accounts fit one firm. A pilot where testers sign themselves up needs a way in that the operator still controls, without letting anyone choose their own role.
+
+## Decision
+1. **Invite codes.** `InviteCode`: 128-bit random code, `max_uses` (default 1), `uses_remaining`, optional `expires_at`, `note` (the channel it went out through), `created_by` (NULL when issued from the CLI). **Only a SHA-256 of the code is stored**, like session tokens, so the plaintext is returned once at creation and `GET /api/invite-codes` lists notes and remaining uses, never codes. Issued by an Admin via `POST /api/invite-codes` or `seed_admin invite-code create`.
+2. **`POST /api/auth/signup`** takes email, name, password (12+ characters), invite code. **Role is not accepted**: `SignupRequest` has no such field and the service hardcodes Reviewer (ADR-016 item 10). A successful signup opens a session.
+3. **Ordering.** Rate limit, then the code, then the email, then create the user, then spend the code with an atomic decrement. Checking the code before the email means "does this address have an account" needs a working code. Spending last means an email conflict leaves the code unused. Unknown, expired and exhausted codes all return `400 INVITE_CODE_INVALID`.
+4. **Rate limit: 10 failed signups per client IP per 15 minutes**, then `429 TOO_MANY_ATTEMPTS`. The client IP comes from `CF-Connecting-IP`: behind the Cloudflare Tunnel every request has the same socket peer, so keying on that would make the limit global and let one guesser lock everyone out. With 128-bit codes, guessing is infeasible anyway; the limit is a backstop. Kept in process memory for the single-process deployment.
+5. **No email verification** for the pilot — it would need a mail-sending dependency, and the invite code, not the address, is the gate.
+6. **Onboarding panel.** A user who can create audits, has **no audits and no controls of their own** sees "Get started": clone the starter set (`clone-template {all:true}`) or import a JSON ruleset (`import`, errors shown per control). Success re-renders the dashboard in place. The draft gated on owned controls alone; the no-audits condition is added so an existing user with audits is never locked out of them, and because ADR-016 already lets a user with no controls scope against the templates.
+
+## Alternatives Considered
+- **Open signup** — rejected; no control over who gets in. Reversible by dropping the code check.
+- **Store codes in plaintext so they can be listed again** — rejected; database read access would mint accounts.
+- **Rate limit keyed on the socket peer** — rejected; it is the tunnel for everyone.
+- **Email verification** — deferred until codes leak past their intended audience.
+
+## Consequences
+- The per-IP counter resets on restart and isn't shared across processes; move it to a table if the API ever runs multiple workers.
+- A lost code can't be recovered, only replaced.
+- No Admin UI for invite codes yet; API and CLI only.
+
+## Reversal Cost
+Low.
+
+## Date
+2026-09-15

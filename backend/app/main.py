@@ -143,6 +143,7 @@ from app.api.routes import (  # noqa: E402
     evidence,
     findings,
     health,
+    invite_codes,
     scoping,
 )
 
@@ -155,3 +156,4 @@ app.include_router(evaluation.router)
 app.include_router(findings.router)
 app.include_router(client_documents.router)
 app.include_router(admin.router)
+app.include_router(invite_codes.router)

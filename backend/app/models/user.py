@@ -1,11 +1,20 @@
-"""User, Session and LoginAttempt (03_DATA_MODEL.md; Session/LoginAttempt per ADR-011)."""
+"""User, Session, LoginAttempt and InviteCode (03_DATA_MODEL.md; ADR-011, ADR-017)."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+)
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
@@ -79,4 +88,33 @@ class LoginAttempt(Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     email: Mapped[str] = mapped_column(String(320), nullable=False)
     succeeded: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = created_at_column()
+
+
+class InviteCode(Base):
+    """A pilot signup invitation (ADR-017).
+
+    Only the SHA-256 of the code is stored, as with session tokens, so database
+    read access cannot mint an account. The plaintext exists once, in the
+    response that created it.
+    """
+
+    __tablename__ = "invite_codes"
+    __table_args__ = (
+        CheckConstraint(
+            "uses_remaining >= 0 AND uses_remaining <= max_uses", name="ck_invite_uses_in_range"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    max_uses: Mapped[int] = mapped_column(Integer, nullable=False)
+    uses_remaining: Mapped[int] = mapped_column(Integer, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Which channel this code went out through, so conversions can be compared.
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # NULL when created from the CLI, which has no signed-in Admin.
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=True
+    )
     created_at: Mapped[datetime] = created_at_column()
