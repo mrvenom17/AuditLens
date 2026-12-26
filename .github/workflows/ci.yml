@@ -126,11 +126,17 @@ jobs:
       - name: Backend dependency audit
         working-directory: backend
         # 05_SECURITY.md §10.10 — run before every deployment, not ad hoc.
+        #
+        # CVE-2026-137940 (Pillow): crash in ImageMath divide/modulo. No fixed
+        # release exists yet, and this app never calls ImageMath: Pillow only
+        # opens images for OCR. Remove the exception once a fix ships.
         run: |
           uv venv
           uv pip install -e ".[dev]"
-          uv pip compile pyproject.toml --extra dev -o requirements.txt
-          .venv/bin/pip-audit -r requirements.txt --strict --desc
+          # --upgrade: audit what a fresh install resolves to, not old pins.
+          uv pip compile pyproject.toml --extra dev --upgrade -o requirements.txt
+          .venv/bin/pip-audit -r requirements.txt --strict --desc \
+            --ignore-vuln CVE-2026-137940
 
       - uses: actions/setup-node@v5
         with:
