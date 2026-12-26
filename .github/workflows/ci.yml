@@ -133,7 +133,8 @@ jobs:
         run: |
           uv venv
           uv pip install -e ".[dev]"
-          uv pip compile pyproject.toml --extra dev -o requirements.txt
+          # --upgrade: audit what a fresh install resolves to, not old pins.
+          uv pip compile pyproject.toml --extra dev --upgrade -o requirements.txt
           .venv/bin/pip-audit -r requirements.txt --strict --desc \
             --ignore-vuln CVE-2026-137940
 
